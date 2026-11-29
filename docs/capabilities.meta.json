@@ -161,6 +161,10 @@
       "kind": "factory",
       "intent": "Idempotent get-or-create of a user's Personal workspace; prefer resolve_landing_workspace."
     },
+    "provision_space": {
+      "kind": "factory",
+      "intent": "Idempotent create of a workspace under a given id and owner — the operator's way to found the instance's DEFAULT_WORKSPACE_ID, which the instance_owner creation policy cannot do through the API (manage.py provision_space)."
+    },
     "resolve_landing_workspace": {
       "kind": "factory",
       "intent": "The canon landing-mandate policy (mandate-model vardict 2026-08-03) for a freshly (re)appearing account — call this from a user.registered subscriber instead of unconditionally minting a personal workspace; reads STREET_LANDING_MODE and is a deliberate no-op for an invited origin, so a subscriber cannot double-mint or race the invite's own membership."

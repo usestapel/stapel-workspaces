@@ -95,11 +95,24 @@ def _make_unique_slug(name: str) -> str:
 
 
 @transaction.atomic
-def create_workspace(*, user, name: str, slug: str | None = None, type: str = WorkspaceType.WORK) -> Workspace:
-    """Create a workspace and seed the owner membership."""
+def create_workspace(
+    *,
+    user,
+    name: str,
+    slug: str | None = None,
+    type: str = WorkspaceType.WORK,
+    workspace_id: uuid.UUID | str | None = None,
+) -> Workspace:
+    """Create a workspace and seed the owner membership.
+
+    ``workspace_id`` pins the id instead of minting one: the instance's
+    default workspace is named in settings (``DEFAULT_WORKSPACE_ID``) before
+    it exists, and :func:`provision_space` creates it under that name.
+    """
     if not slug:
         slug = _make_unique_slug(name)
-    ws = Workspace.objects.create(name=name, slug=slug, type=type, owner=user)
+    extra = {"id": uuid.UUID(str(workspace_id))} if workspace_id else {}
+    ws = Workspace.objects.create(name=name, slug=slug, type=type, owner=user, **extra)
     WorkspaceMember.objects.create(
         workspace=ws, user=user, role=Role.OWNER, accepted_at=timezone.now()
     )
@@ -117,6 +130,23 @@ def create_workspace(*, user, name: str, slug: str | None = None, type: str = Wo
         sender=WorkspaceMember, workspace=ws, user=user, role=Role.OWNER, action="added"
     )
     return ws
+
+
+def provision_space(*, owner, name: str, workspace_id: uuid.UUID | str) -> tuple[Workspace, bool]:
+    """Ensure the workspace ``workspace_id`` exists, owned by ``owner``.
+
+    The operator's way to found a space where the API may not (creation
+    policy ``closed``, or ``instance_owner`` before the instance has an
+    owner: that owner IS the owner of ``DEFAULT_WORKSPACE_ID``, so the first
+    one cannot come through the API). Idempotent, so bootstrap can run it on
+    every start: an existing workspace is returned as is, never renamed or
+    re-owned. Returns ``(workspace, created)``.
+    """
+    with transaction.atomic():
+        existing = Workspace.objects.filter(pk=uuid.UUID(str(workspace_id))).first()
+        if existing is not None:
+            return existing, False
+        return create_workspace(user=owner, name=name, workspace_id=workspace_id), True
 
 
 def ensure_personal_workspace(user) -> Workspace:

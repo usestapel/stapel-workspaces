@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.39.0] — 2026-11-29
+
+### Added — `manage.py provision_space`: the instance's own workspace
+
+Minor, no migration, no consumer edit.
+
+Under the `instance_owner` creation policy (every `private_space` posture)
+the instance owner IS the owner of `DEFAULT_WORKSPACE_ID`, so the first
+workspace could not come through the API, and W002's hint named a command
+that did not exist. Found on a freshly scaffolded internal stand: the
+bootstrap admin was a guest with no workspace, and every recordings upload
+was refused.
+
+- `services.provision_space(owner=, name=, workspace_id=)` — idempotent
+  create under a given id; an existing workspace is returned as is, never
+  renamed or re-owned.
+- `manage.py provision_space --owner <username|email> [--name] [--id]` —
+  `--id` defaults to `DEFAULT_WORKSPACE_ID`; with no `--owner` it does
+  nothing, so it runs as a bootstrap seed.
+- `create_workspace(..., workspace_id=)` pins the id instead of minting one.
+
 ## [0.38.1] — 2026-11-20
 
 Patch. No migration, no consumer edit. Requires stapel-core 0.99.2.
