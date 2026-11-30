@@ -159,6 +159,25 @@ untouched.
 | `InternalMembershipView` | `internal/<ws>/members/<user_id>` (`workspace-internal-membership`) | — | `MemberResponseSerializer` |
 | `InternalPersonalWorkspaceView` | `internal/users/<user_id>/personal` (`workspace-internal-personal`) | — | — (plain dict; no seam mixin) |
 
+### Scope providers for other modules (`scope.py`)
+
+Chat, tasks, video and posts ship a single-scope `ScopeProvider` and refuse
+to boot beside workspaces with it (`stapel_chat.E005`, `stapel_tasks.E007`,
+`stapel_video.E009`). The host writes the swap; this module answers its
+questions so the swap holds no membership rules of its own:
+
+- `active_workspace_id(request)`: the `X-Workspace-Id` header when the caller
+  is an active member there (a foreign or malformed header is `""`, never a
+  fall back); else the preferred workspace; else `DEFAULT_WORKSPACE_ID` when
+  the caller is in it; else the only active workspace; else `""`.
+  Remembered per request.
+- `is_member(user, workspace_id)`, `grants(user, workspace_id, capability)`:
+  by user, for sockets and Functions. Both go through `get_membership`, so
+  suspension, soft deletion and the MFA door hold.
+- `WorkspaceScope`: a mixin with `workspace_of`, `member_of`, `grants`,
+  `only_workspace(queryset, request, field=None)` (empty without a scope).
+  `stapel-create-project` emits the providers built on it.
+
 ### Events & functions (comm surface)
 
 Transport-agnostic via `stapel_core.comm` (`emit` uses the transactional outbox: an

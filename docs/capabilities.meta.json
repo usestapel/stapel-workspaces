@@ -78,6 +78,10 @@
     {
       "select": "functions",
       "path": "audit.py"
+    },
+    {
+      "select": "functions",
+      "path": "scope.py"
     }
   ],
   "surface": {
@@ -332,6 +336,18 @@
     "merge_settings_patch": {
       "kind": "factory",
       "intent": "The workspace settings a PATCH leaves behind: top-level and security keys merge, a null removes a key, an unsent key is kept — use it instead of assigning a request body to Workspace.settings."
+    },
+    "active_workspace_id": {
+      "kind": "factory",
+      "intent": "The workspace a request acts in (X-Workspace-Id header, else preferred, else DEFAULT_WORKSPACE_ID, else the only one; '' for none) — for another module's ScopeProvider.resolve."
+    },
+    "is_member": {
+      "kind": "predicate",
+      "intent": "Active membership of a user in a workspace id — for another module's scope-membership question (chat rooms, video trust)."
+    },
+    "grants": {
+      "kind": "predicate",
+      "intent": "A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user."
     }
   }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.40.0] — 2026-11-30
+
+### Added — `scope`: the request's workspace for other modules' providers
+
+Minor, no migration, no consumer edit.
+
+A scaffolded project with workspaces and chat did not boot: chat's shipped
+provider is single-scope (`stapel_chat.E005`) and nothing said which
+workspace a request is in. `scope.active_workspace_id(request)` answers it
+(the `X-Workspace-Id` header, preferred, `DEFAULT_WORKSPACE_ID`, the only
+membership, else none); `is_member` and `grants` answer by user; the
+`WorkspaceScope` mixin narrows a queryset. Every answer goes through
+`get_membership`.
+
 ## [0.39.0] — 2026-11-29
 
 ### Added — `manage.py provision_space`: the instance's own workspace

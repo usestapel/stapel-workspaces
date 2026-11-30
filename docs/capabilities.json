@@ -1,6 +1,6 @@
 {
   "module": "stapel-workspaces",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "provides": "Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.",
   "axes": [
     {
@@ -166,6 +166,24 @@
       "kind": "predicate",
       "path": "stapel_workspaces.permissions.role_at_least",
       "intent": "Role-ordering check — instead of hardcoding a role order."
+    },
+    {
+      "name": "active_workspace_id",
+      "kind": "factory",
+      "path": "stapel_workspaces.scope.active_workspace_id",
+      "intent": "The workspace a request acts in (X-Workspace-Id header, else preferred, else DEFAULT_WORKSPACE_ID, else the only one; '' for none) — for another module's ScopeProvider.resolve."
+    },
+    {
+      "name": "grants",
+      "kind": "predicate",
+      "path": "stapel_workspaces.scope.grants",
+      "intent": "A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user."
+    },
+    {
+      "name": "is_member",
+      "kind": "predicate",
+      "path": "stapel_workspaces.scope.is_member",
+      "intent": "Active membership of a user in a workspace id — for another module's scope-membership question (chat rooms, video trust)."
     },
     {
       "name": "accept_invitation",

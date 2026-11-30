@@ -1,8 +1,8 @@
-# stapel-workspaces 0.39.0
+# stapel-workspaces 0.40.0
 
 Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.
 
-Contract: axes 1 · surface 63 · extension points 5 · operations 27 · error codes 75.
+Contract: axes 1 · surface 66 · extension points 5 · operations 27 · error codes 75.
 Generated from docs/capabilities.json by `stapel-llms-txt` — do not edit; drift-gated by `make contract-check`.
 
 ## Configuration axes — what a product switches on
@@ -38,6 +38,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Match one granted capability string (wildcards "*" and "prefix.*") against a requested one — reach for this instead of writing your own prefix/wildcard comparison; stapel-core's cross-service consumer helper mirrors this exact semantics.
 - deletion_block_reason — stapel_workspaces.services.deletion_block_reason
   Why this workspace cannot be deleted, as an error code, or '' — ask before drawing a delete control so the button and the endpoint's refusal are one verdict, not two.
+- grants — stapel_workspaces.scope.grants
+  A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user.
 - has_active_mandate — stapel_workspaces.permissions.has_active_mandate
   True if the user holds an active (accepted, non-suspended) membership ANYWHERE, workspace-agnostic — the primitive behind is_guest; use it when the question is "has this account joined anything at all", not "is it a member of workspace W".
 - has_active_mandate_for_id — stapel_workspaces.permissions.has_active_mandate_for_id
@@ -46,6 +48,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   True if the user's active membership grants a capability — the everyday authorization check.
 - is_guest — stapel_workspaces.permissions.is_guest
   THE canonical guest predicate (mandate-model vardict 2026-08-03): true for an authenticated user with no active mandate anywhere — an anonymous session qualifies by construction. Branch dashboards/onboarding on this, never on request.user.is_authenticated.
+- is_member — stapel_workspaces.scope.is_member
+  Active membership of a user in a workspace id — for another module's scope-membership question (chat rooms, video trust).
 - mfa_admission_blocked — stapel_workspaces.services.mfa_admission_blocked
   Is this member barred by the workspace's require_mfa policy — the door the policy is enforced at, verifying on the spot when nobody has asked yet.
 - resend_cooldown_remaining — stapel_workspaces.services.resend_cooldown_remaining
@@ -59,6 +63,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
 ### factory
 - accept_invitation — stapel_workspaces.services.accept_invitation
   Resolve a pending invitation into a membership — entitlement check, first-login policies, emits together.
+- active_workspace_id — stapel_workspaces.scope.active_workspace_id
+  The workspace a request acts in (X-Workspace-Id header, else preferred, else DEFAULT_WORKSPACE_ID, else the only one; '' for none) — for another module's ScopeProvider.resolve.
 - capabilities_for — stapel_workspaces.capabilities.capabilities_for
   Granted capability strings of a role — primitive behind role_has_capability.
 - capability_level — stapel_workspaces.capabilities.capability_level
