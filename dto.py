@@ -178,14 +178,18 @@ class MemberInviteRequest:
     """Invite payload.
 
     Attributes:
-        emails: One or more emails to invite. Example: ["alice@example.com"]
+        emails: Emails to invite (one invitation each). At least one email or phone is required across both lists. Example: ["alice@example.com"]
         role: Role to grant on acceptance. Example: member
         display_name: Name hint for the invitee (this invite's "Name" field), applied to every email in this request. Optional — an invite without one behaves exactly as before. NOT written into stapel-profiles directly (that store is the invitee's own): held on the invitation, copied onto the member at accept time, and shown only until stapel-profiles has a real name for the person. Example: Ada Lovelace
+        phones: Phone numbers to invite in international format (one SMS invitation each, normalised to E.164); accepted by an account that verified that number. Example: ["+79991234567"]
+        payload: Opaque host data stored on every invitation of this request and handed to the host's INVITATION_ACCEPT_HOOK on acceptance. A JSON object within PAYLOAD_MAX_BYTES; visible to workspace admins and to the invitee. Example: {"unit": "14"}
     """
 
-    emails: List[str]
+    emails: List[str] = field(default_factory=list)
     role: str = "member"
     display_name: Optional[str] = None
+    phones: List[str] = field(default_factory=list)
+    payload: Optional[dict] = None
 
 
 @dataclass
@@ -210,7 +214,7 @@ class InvitationResponse:
     Attributes:
         id: Invitation UUID. Example: 0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b
         workspace_id: Workspace UUID. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
-        email: Invited email address (normalized lowercase). Example: alice@example.com
+        email: Invited email address (normalized lowercase); "" for a phone invitation. Example: alice@example.com
         role: Role granted on acceptance. Example: member
         status: Derived state. One of pending / accepted / declined / revoked / expired. Example: pending
         expires_at: ISO 8601 expiry time. Example: 2026-07-31T10:00:00Z
@@ -221,7 +225,10 @@ class InvitationResponse:
         invited_by_id: UUID of the admin who sent it; null when that account is gone. Example: 0192a...
         display_name: Name hint typed for this invitee at invite time, if any; null otherwise. Example: Ada Lovelace
         revoked_by_id: UUID of the admin who withdrew it; null unless revoked, or when that account is gone. Example: 0192a...
-        last_sent_at: ISO 8601 time the invitation was last emailed; null if no letter was ever sent. Example: 2026-07-24T10:00:00Z
+        last_sent_at: ISO 8601 time the invitation was last emailed (or texted); null if no letter was ever sent. Example: 2026-07-24T10:00:00Z
+        anchor: Which address the invitation is bound to: email / phone. Example: phone
+        phone: Invited phone in E.164; null for an email invitation. Example: +79991234567
+        payload: The host data attached at invite time (opaque to this module). Example: {"unit": "14"}
     """
 
     id: UUID
@@ -244,6 +251,9 @@ class InvitationResponse:
     #: cooldown's clock, exposed so a client can disable its own resend
     #: affordance instead of discovering the 429 by pressing the button.
     last_sent_at: Optional[str] = None
+    anchor: str = "email"
+    phone: Optional[str] = None
+    payload: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -255,8 +265,11 @@ class InvitationPreviewResponse:
         role: Role granted on acceptance. Example: member
         email_masked: Invited email, masked for the public page. Example: m***@e***.com
         status: Invitation state. One of pending / expired / revoked / accepted / declined. Example: pending
-        email_registered: Whether an account already exists for the invited email — steers the frontend to login vs claim. Example: false
+        email_registered: Whether an account already exists for the invited email — steers the frontend to login vs claim. Always false for a phone invitation (route on anchor instead). Example: false
         expires_at: ISO 8601 expiry time. Example: 2026-07-31T10:00:00Z
+        anchor: Which address the invitation is bound to: email / phone. A phone invitation is taken up by signing in with that phone (OTP), then accepting; it has no claim step. Example: phone
+        phone_masked: Invited phone, masked for the public page; "" for an email invitation. Example: +7*******67
+        payload: The host data attached at invite time, for the page to render (opaque to this module). Example: {"unit": "14"}
     """
 
     workspace_name: str
@@ -265,6 +278,9 @@ class InvitationPreviewResponse:
     status: str
     email_registered: bool
     expires_at: str
+    anchor: str = "email"
+    phone_masked: str = ""
+    payload: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -556,3 +572,154 @@ class AuditEventResponse:
     role: str
     metadata: dict
     created_at: str
+
+
+@dataclass
+class JoinCodeResponse:
+    """The workspace's join code (admins only).
+
+    Attributes:
+        join_code: The current code, or null while joining by code is off. Example: K7M2QX9P
+    """
+
+    join_code: Optional[str] = None
+
+
+@dataclass
+class JoinCodeLookupResponse:
+    """What a join code reveals before a request is filed — deliberately little.
+
+    Attributes:
+        workspace_id: UUID of the workspace the code belongs to. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
+        workspace_name: Display name of the workspace. Example: Acme Engineering
+        access: The caller's standing there: member / suspended / invited / pending / revoked / guest. Example: guest
+    """
+
+    workspace_id: UUID
+    workspace_name: str
+    access: str
+
+
+@dataclass
+class JoinRequestCreateRequest:
+    """File a join request.
+
+    Attributes:
+        join_code: The code the workspace handed out (case and dashes ignored). Example: K7M2-QX9P
+        payload: Opaque host data validated by the host's JOIN_REQUEST_VALIDATOR and handed to JOIN_REQUEST_APPROVE_HOOK on approval. A JSON object within PAYLOAD_MAX_BYTES. Example: {"unit": "14", "relation": "owner"}
+    """
+
+    join_code: str
+    payload: Optional[dict] = None
+
+
+@dataclass
+class JoinRequestApproveRequest:
+    """Approve a join request.
+
+    Attributes:
+        role: Role of the membership; omitted, JOIN_REQUEST_DEFAULT_ROLE. Example: member
+    """
+
+    role: Optional[str] = None
+
+
+@dataclass
+class JoinRequestDeclineRequest:
+    """Decline a join request.
+
+    Attributes:
+        reason: Shown to the requester. Example: The unit number does not match our records
+    """
+
+    reason: str = ""
+
+
+@dataclass
+class JoinRequestResponse:
+    """One join request.
+
+    Attributes:
+        id: Request UUID. Example: 0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b
+        workspace_id: Workspace UUID. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
+        workspace_name: Workspace display name. Example: Acme Engineering
+        user_id: Requester UUID. Example: 0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b
+        display_name: Requester's name (stapel-profiles), when known. Example: Ada Lovelace
+        status: pending / approved / declined / cancelled. Example: pending
+        payload: The host data stored with the request. Example: {"unit": "14"}
+        role: Role the membership was created with; "" until approved. Example: member
+        reason: The decliner's reason; "" otherwise. Example: ""
+        decided_by_id: UUID of the admin who decided; null while pending or when withdrawn. Example: null
+        decided_at: ISO 8601 decision (or withdrawal) time; null while pending. Example: null
+        created_at: ISO 8601 submission time. Example: 2026-07-24T10:00:00Z
+    """
+
+    id: UUID
+    workspace_id: UUID
+    workspace_name: str
+    user_id: UUID
+    status: str
+    payload: dict
+    created_at: str
+    display_name: Optional[str] = None
+    role: str = ""
+    reason: str = ""
+    decided_by_id: Optional[UUID] = None
+    decided_at: Optional[str] = None
+
+
+@dataclass
+class AccessStateResponse:
+    """The caller's standing in one workspace.
+
+    Attributes:
+        workspace_id: Workspace UUID. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
+        workspace_name: Workspace display name. Example: Acme Engineering
+        state: member (active) / suspended (membership on hold) / invited (a live invitation names the caller) / pending (the caller's join request awaits a decision) / revoked (an admin removed the caller) / guest (none of these). Example: pending
+        since: ISO 8601 time the state began; null for guest. Example: 2026-07-24T10:00:00Z
+        invitation_id: The invitation an invited state rests on (accept it with POST me/invitations/{id}/accept). Example: null
+        join_request_id: The request a pending state rests on. Example: 0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b
+    """
+
+    workspace_id: UUID
+    workspace_name: str
+    state: str
+    since: Optional[str] = None
+    invitation_id: Optional[UUID] = None
+    join_request_id: Optional[UUID] = None
+
+
+@dataclass
+class AccessResponse:
+    """The caller's standing across workspaces (GET me/access).
+
+    Attributes:
+        is_guest: True when the caller holds no active membership anywhere. Example: true
+        workspaces: One entry per workspace the caller has any standing in (all of them, or the one asked for with ?workspace_id=, which answers a guest entry when there is none).
+    """
+
+    is_guest: bool
+    workspaces: List[AccessStateResponse] = field(default_factory=list)
+
+
+@dataclass
+class MyInvitationResponse:
+    """A live invitation that names the caller (by email or verified phone).
+
+    Attributes:
+        id: Invitation UUID. Example: 0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b
+        workspace_id: Workspace UUID. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
+        workspace_name: Workspace display name. Example: Acme Engineering
+        role: Role granted on acceptance. Example: member
+        anchor: email / phone. Example: phone
+        payload: The host data attached at invite time. Example: {"unit": "14"}
+        expires_at: ISO 8601 expiry time. Example: 2026-07-31T10:00:00Z
+    """
+
+    id: UUID
+    workspace_id: UUID
+    workspace_name: str
+    role: str
+    anchor: str
+    expires_at: str
+    payload: dict = field(default_factory=dict)

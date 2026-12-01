@@ -10,7 +10,7 @@ class WorkspacesGDPRProvider(GDPRProvider):
     section = GDPR_OWNER
 
     def export(self, user_id: int) -> dict:
-        from .models import Workspace, WorkspaceInvitation, WorkspaceMember
+        from .models import JoinRequest, Workspace, WorkspaceInvitation, WorkspaceMember
 
         memberships = list(WorkspaceMember.objects.filter(user_id=user_id).select_related('workspace').values(
             'workspace__name', 'workspace__slug', 'workspace__type',
@@ -25,10 +25,16 @@ class WorkspacesGDPRProvider(GDPRProvider):
             'workspace__name', 'role', 'created_at', 'accepted_at',
         ))
 
+        join_requests = list(JoinRequest.objects.filter(user_id=user_id).values(
+            'workspace__name', 'status', 'payload', 'role', 'reason',
+            'created_at', 'decided_at',
+        ))
+
         return {
             'memberships':      _serialize_dates(memberships),
             'owned_workspaces': _serialize_dates(owned),
             'invitations_sent': _serialize_dates(sent_invitations),
+            'join_requests':    _serialize_dates(join_requests),
         }
 
     def delete(self, user_id: int) -> None:

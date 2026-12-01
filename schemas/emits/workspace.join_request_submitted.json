@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspace.join_request_submitted",
+  "description": "An account filed a join request for a workspace it found by its join code. Ids only: the host payload does not travel on the bus; read the request by id.",
+  "type": "object",
+  "required": [
+    "workspace_id",
+    "join_request_id",
+    "user_id"
+  ],
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "join_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "additionalProperties": false
+}

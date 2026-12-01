@@ -315,6 +315,20 @@ def _requested_notification_types() -> set[str]:
     return found
 
 
+#: Types this package requests ahead of the catalog entry that routes them.
+#: Each entry is a dated ask to stapel-notifications, not an exemption: the
+#: test below fails the day the installed catalog carries the type, so the
+#: entry is removed together with the gap it names. Until then a host routes
+#: it itself via ``STAPEL_NOTIFICATIONS["TYPES"]`` (MODULE.md, "Phone
+#: invitations").
+AWAITING_CATALOG = {
+    # 0.41 (2026-12): the SMS carrying a phone invitation's link — routing
+    # {"channels": ["sms"], "group": "system", "transactional": True} and
+    # the `notification.workspace.invitation.phone.sms` text.
+    "workspace.invitation.phone",
+}
+
+
 class TestEveryWorkspaceLetterIsReachable:
     """The catalog and the code must name the same set of letters."""
 
@@ -359,8 +373,18 @@ class TestEveryWorkspaceLetterIsReachable:
         requested = {
             t for t in _requested_notification_types() if t.startswith(PREFIX)
         }
-        missing = requested - self.catalog
+        missing = requested - self.catalog - AWAITING_CATALOG
         assert not missing, (
             "this package requests notification types the installed "
             f"stapel-notifications catalog does not carry: {sorted(missing)}"
         )
+
+
+def test_every_awaited_type_is_still_missing_from_the_catalog():
+    """Inversion of the exemption above: once stapel-notifications ships an
+    awaited type, its entry here must go (and the catalog gate takes over)."""
+    shipped = AWAITING_CATALOG & set(notifications.NOTIFICATION_ROUTING)
+    assert not shipped, (
+        f"stapel-notifications now carries {sorted(shipped)}: remove them from "
+        "AWAITING_CATALOG"
+    )

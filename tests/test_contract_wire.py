@@ -112,6 +112,7 @@ def _clocks_and_buckets():
         STAPEL_WORKSPACES={
             "INVITATION_THROTTLE": None,
             "INVITATION_RESEND_COOLDOWN_SECONDS": 0,
+            "JOIN_CODE_THROTTLE": None,
         }
     ):
         yield
@@ -835,6 +836,194 @@ def _internal_membership_untouched(call):
 @recipe("POST", "/internal/users/{user_id}/personal")
 def _internal_personal_workspace(call):
     return call(staff_client(), params={"user_id": make_user().id})
+
+
+# ── membership entry (0.41): phone invitations, join code, join requests ────
+
+PHONE = "+79991234567"
+
+
+def make_phone_user(phone=PHONE):
+    return make_user(phone=phone, is_phone_verified=True)
+
+
+def make_phone_invitation(workspace, inviter, phone=PHONE, payload=None):
+    from stapel_workspaces import services
+    from stapel_workspaces.models import Role
+
+    return services.create_invitation(
+        workspace=workspace, phone=phone, role=Role.MEMBER, invited_by=inviter,
+        payload=payload if payload is not None else {"unit": "14"},
+    )
+
+
+def coded_workspace():
+    from stapel_workspaces import services
+
+    owner = make_user()
+    workspace = make_workspace(owner)
+    code = services.rotate_join_code(workspace=workspace, actor=owner)
+    return owner, workspace, code
+
+
+def filed_request(payload=None):
+    from stapel_workspaces import services
+
+    owner, workspace, code = coded_workspace()
+    requester = make_user()
+    jr, _ = services.submit_join_request(
+        workspace=workspace, user=requester,
+        payload=payload if payload is not None else {"unit": "14"},
+    )
+    return owner, workspace, requester, jr
+
+
+@recipe("GET", "/{workspace_id}/join-code")
+def _join_code(call):
+    owner, workspace, _code = coded_workspace()
+    return call(client_for(owner), params={"workspace_id": workspace.id})
+
+
+@empty_state("GET", "/{workspace_id}/join-code")
+def _join_code_off(call):
+    """Joining by code was never turned on: ``join_code`` is null."""
+    owner = make_user()
+    workspace = make_workspace(owner)
+    return call(client_for(owner), params={"workspace_id": workspace.id})
+
+
+@recipe("POST", "/{workspace_id}/join-code/rotate")
+def _join_code_rotate(call):
+    owner = make_user()
+    workspace = make_workspace(owner)
+    return call(client_for(owner), params={"workspace_id": workspace.id})
+
+
+@recipe("GET", "/join-codes/{code}")
+def _join_code_lookup(call):
+    _owner, workspace, code = coded_workspace()
+    return call(client_for(make_user()), params={"code": code})
+
+
+@empty_state("GET", "/join-codes/{code}")
+def _join_code_lookup_member(call):
+    """The caller is already in: ``access`` is member, nothing else grows."""
+    owner, _workspace, code = coded_workspace()
+    return call(client_for(owner), params={"code": code})
+
+
+@recipe("POST", "/join-requests", code=201)
+def _join_request_create(call):
+    _owner, _workspace, code = coded_workspace()
+    return call(
+        client_for(make_user()), data={"join_code": code, "payload": {"unit": "14"}}
+    )
+
+
+@recipe("POST", "/join-requests", code=200)
+def _join_request_create_retried(call):
+    _owner, _workspace, code = coded_workspace()
+    client = client_for(make_user())
+    call(client, data={"join_code": code, "payload": {"unit": "14"}})
+    return call(client, data={"join_code": code, "payload": {"unit": "14"}})
+
+
+@recipe("GET", "/me/join-requests")
+def _my_join_requests(call):
+    _owner, _workspace, requester, _jr = filed_request()
+    return call(client_for(requester))
+
+
+@empty_state("GET", "/me/join-requests")
+def _my_join_requests_none(call):
+    return call(client_for(make_user()))
+
+
+@recipe("GET", "/me/join-requests/{join_request_id}")
+def _my_join_request(call):
+    from stapel_workspaces import services
+
+    owner, _workspace, requester, jr = filed_request()
+    services.decline_join_request(join_request=jr, actor=owner, reason="No such unit")
+    return call(client_for(requester), params={"join_request_id": jr.pk})
+
+
+@empty_state("GET", "/me/join-requests/{join_request_id}")
+def _my_join_request_pending(call):
+    """Pending, with an empty payload: no decider, no decision time."""
+    _owner, _workspace, requester, jr = filed_request(payload={})
+    return call(client_for(requester), params={"join_request_id": jr.pk})
+
+
+@recipe("POST", "/me/join-requests/{join_request_id}/cancel")
+def _my_join_request_cancel(call):
+    _owner, _workspace, requester, jr = filed_request()
+    return call(client_for(requester), params={"join_request_id": jr.pk})
+
+
+@recipe("GET", "/{workspace_id}/join-requests")
+def _join_request_list(call):
+    owner, workspace, _requester, _jr = filed_request()
+    return call(client_for(owner), params={"workspace_id": workspace.id})
+
+
+@empty_state("GET", "/{workspace_id}/join-requests")
+def _join_request_list_empty(call):
+    owner, workspace, _code = coded_workspace()
+    return call(client_for(owner), params={"workspace_id": workspace.id})
+
+
+@recipe("POST", "/{workspace_id}/join-requests/{join_request_id}/approve")
+def _join_request_approve(call):
+    owner, workspace, _requester, jr = filed_request()
+    return call(
+        client_for(owner),
+        params={"workspace_id": workspace.id, "join_request_id": jr.pk},
+        data={"role": "member"},
+    )
+
+
+@recipe("POST", "/{workspace_id}/join-requests/{join_request_id}/decline")
+def _join_request_decline(call):
+    owner, workspace, _requester, jr = filed_request()
+    return call(
+        client_for(owner),
+        params={"workspace_id": workspace.id, "join_request_id": jr.pk},
+        data={"reason": "No such unit"},
+    )
+
+
+@recipe("GET", "/me/access")
+def _access(call):
+    """A pending request in one workspace and a membership in another:
+    entries carry ``join_request_id`` in one and null ids in the other."""
+    _owner, _workspace, requester, _jr = filed_request()
+    make_member(make_workspace(make_user(), name="Second"), user=requester)
+    return call(client_for(requester))
+
+
+@empty_state("GET", "/me/access")
+def _access_guest(call):
+    return call(client_for(make_user()))
+
+
+@recipe("GET", "/me/invitations")
+def _my_invitations(call):
+    owner = make_user()
+    make_phone_invitation(make_workspace(owner), owner)
+    return call(client_for(make_phone_user()))
+
+
+@empty_state("GET", "/me/invitations")
+def _my_invitations_none(call):
+    return call(client_for(make_user()))
+
+
+@recipe("POST", "/me/invitations/{invitation_id}/accept")
+def _my_invitation_accept(call):
+    owner = make_user()
+    invitation = make_phone_invitation(make_workspace(owner), owner)
+    return call(client_for(make_phone_user()), params={"invitation_id": invitation.id})
 
 
 # ─────────────────────────────────────────────────────────────────────────────

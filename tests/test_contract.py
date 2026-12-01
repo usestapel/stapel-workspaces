@@ -76,9 +76,10 @@ TRIAD = ("schema.json", "flows.json", "errors.json")
 # (WORK-01/02/03): the workspace lock and the serialized membership writes,
 # the MFA enforcement record with its verification/retry seams, and the
 # provisioning saga with its reconciliation. The budget stays enforced,
-# just at 7000 — keep it in step with the Makefile.
+# just at 8000 (7000 -> 8000 for the 0.41 membership-entry surface) — keep
+# it in step with the Makefile.
 ARTIFACTS = TRIAD + ("schema.v2.json", "capabilities.json", "llms.txt")
-LLMS_TXT_BUDGET = "7000"
+LLMS_TXT_BUDGET = "8000"
 
 
 def _emit(out_dir: Path) -> None:

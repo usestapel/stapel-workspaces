@@ -63,6 +63,7 @@ class TestGDPRExport:
             "memberships": [],
             "owned_workspaces": [],
             "invitations_sent": [],
+            "join_requests": [],
         }
 
 

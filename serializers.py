@@ -18,6 +18,14 @@ from .dto import (
     InvitationClaimResponse,
     InvitationPreviewResponse,
     InvitationResponse,
+    AccessResponse,
+    JoinCodeLookupResponse,
+    JoinCodeResponse,
+    JoinRequestApproveRequest,
+    JoinRequestCreateRequest,
+    JoinRequestDeclineRequest,
+    JoinRequestResponse,
+    MyInvitationResponse,
     MemberInviteRequest,
     MemberInviteResponse,
     MemberPasswordResetRequest,
@@ -35,8 +43,36 @@ from .dto import (
     WorkspaceResponse,
     WorkspaceUpdateRequest,
 )
-from .errors import ERR_400_INVALID_PROVISION_USERNAME, ERR_400_INVALID_ROLE
+from .errors import (
+    ERR_400_INVALID_INVITATION_PHONE,
+    ERR_400_INVALID_PROVISION_USERNAME,
+    ERR_400_INVALID_ROLE,
+    ERR_400_PAYLOAD_TOO_LARGE,
+)
 from .models import Role, WorkspaceInvitation, WorkspaceType
+from .phones import normalize_phone
+
+
+def _attr(attrs, name):
+    """A validated value whether DRF handed over a dict or the dataclass."""
+    if isinstance(attrs, dict):
+        return attrs.get(name)
+    return getattr(attrs, name, None)
+
+
+def _checked_payload(value):
+    """An opaque host payload: a JSON object within PAYLOAD_MAX_BYTES."""
+    from .conf import payload_max_bytes
+    from .hooks import PayloadTooLarge, check_payload
+
+    try:
+        return check_payload(value)
+    except TypeError:
+        raise serializers.ValidationError("payload must be a JSON object")  # noqa: R002
+    except PayloadTooLarge:
+        raise StapelValidationError(
+            ERR_400_PAYLOAD_TOO_LARGE, params={"limit": payload_max_bytes()}
+        )
 
 #: Local (slash-free) username canon — mirrors stapel-auth's
 #: ``_LOCAL_USERNAME_RE`` (utils.py): the stock Django username alphabet.
@@ -147,9 +183,25 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
         return value
 
     def validate_emails(self, value):
-        if not value:
-            raise serializers.ValidationError("At least one email is required")  # noqa: R002
-        return [e.lower().strip() for e in value]
+        return [e.lower().strip() for e in (value or [])]
+
+    def validate_phones(self, value):
+        normalized = []
+        for raw in value or []:
+            phone = normalize_phone(raw)
+            if phone is None:
+                raise StapelValidationError(ERR_400_INVALID_INVITATION_PHONE)
+            normalized.append(phone)
+        return list(dict.fromkeys(normalized))
+
+    def validate_payload(self, value):
+        return _checked_payload(value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not (_attr(attrs, "emails") or _attr(attrs, "phones")):
+            raise serializers.ValidationError("At least one email or phone is required")  # noqa: R002
+        return attrs
 
     def validate_display_name(self, value):
         # A hint, not the canonical name (that canon — including its own
@@ -346,3 +398,58 @@ class InstanceShapeResponseSerializer(StapelDataclassSerializer):
 class AuditEventResponseSerializer(StapelDataclassSerializer):
     class Meta:
         dataclass = AuditEventResponse
+
+
+class JoinCodeResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = JoinCodeResponse
+
+
+class JoinCodeLookupResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = JoinCodeLookupResponse
+
+
+class JoinRequestCreateRequestSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = JoinRequestCreateRequest
+
+    def validate_payload(self, value):
+        return _checked_payload(value)
+
+
+class JoinRequestApproveRequestSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = JoinRequestApproveRequest
+
+    def validate_role(self, value):
+        # Same registry rule as an invitation: any effective role but owner.
+        if value is None:
+            return value
+        if value == Role.OWNER or value not in effective_roles():
+            raise StapelValidationError(ERR_400_INVALID_ROLE)
+        return value
+
+
+class JoinRequestDeclineRequestSerializer(StapelDataclassSerializer):
+    reason = serializers.CharField(
+        required=False, allow_blank=True, max_length=500, default=""
+    )
+
+    class Meta:
+        dataclass = JoinRequestDeclineRequest
+
+
+class JoinRequestResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = JoinRequestResponse
+
+
+class AccessResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = AccessResponse
+
+
+class MyInvitationResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = MyInvitationResponse

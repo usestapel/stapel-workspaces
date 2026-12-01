@@ -48,6 +48,8 @@ class TestBuiltinRegistry:
             "members.role.change", "members.provision",
             "members.password.reset",
             "workspace.security.manage",
+            "members.requests.decide",
+            "members.join_code.manage",
         ]
 
     def test_member_and_viewer_are_view_only(self):

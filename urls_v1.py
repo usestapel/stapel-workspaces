@@ -6,6 +6,19 @@ from django.urls import path
 
 from .errors import WorkspacesErrorKeysView
 from .views import (
+    AccessView,
+    JoinCodeLookupView,
+    JoinCodeRotateView,
+    JoinCodeView,
+    JoinRequestApproveView,
+    JoinRequestCreateView,
+    JoinRequestDeclineView,
+    MyInvitationAcceptView,
+    MyInvitationListView,
+    MyJoinRequestCancelView,
+    MyJoinRequestDetailView,
+    MyJoinRequestListView,
+    WorkspaceJoinRequestListView,
     InstanceShapeView,
     WorkspaceAuditView,
     InternalMembershipView,
@@ -42,7 +55,54 @@ urlpatterns = [
         PreferredWorkspaceView.as_view(),
         name="workspace-preferred",
     ),
+    # Membership entry (0.41): the caller's own standing, invitations and
+    # join requests — user-scoped, above the `<uuid:workspace_id>` block.
+    path("me/access", AccessView.as_view(), name="workspace-access"),
+    path("me/invitations", MyInvitationListView.as_view(), name="workspace-my-invitations"),
+    path(
+        "me/invitations/<uuid:invitation_id>/accept",
+        MyInvitationAcceptView.as_view(),
+        name="workspace-my-invitation-accept",
+    ),
+    path("me/join-requests", MyJoinRequestListView.as_view(), name="workspace-my-join-requests"),
+    path(
+        "me/join-requests/<uuid:join_request_id>",
+        MyJoinRequestDetailView.as_view(),
+        name="workspace-my-join-request",
+    ),
+    path(
+        "me/join-requests/<uuid:join_request_id>/cancel",
+        MyJoinRequestCancelView.as_view(),
+        name="workspace-my-join-request-cancel",
+    ),
+    path("join-codes/<str:code>", JoinCodeLookupView.as_view(), name="workspace-join-code-lookup"),
+    path("join-requests", JoinRequestCreateView.as_view(), name="workspace-join-request-create"),
     path("<uuid:workspace_id>", WorkspaceDetailView.as_view(), name="workspace-detail"),
+    path(
+        "<uuid:workspace_id>/join-code",
+        JoinCodeView.as_view(),
+        name="workspace-join-code",
+    ),
+    path(
+        "<uuid:workspace_id>/join-code/rotate",
+        JoinCodeRotateView.as_view(),
+        name="workspace-join-code-rotate",
+    ),
+    path(
+        "<uuid:workspace_id>/join-requests",
+        WorkspaceJoinRequestListView.as_view(),
+        name="workspace-join-request-list",
+    ),
+    path(
+        "<uuid:workspace_id>/join-requests/<uuid:join_request_id>/approve",
+        JoinRequestApproveView.as_view(),
+        name="workspace-join-request-approve",
+    ),
+    path(
+        "<uuid:workspace_id>/join-requests/<uuid:join_request_id>/decline",
+        JoinRequestDeclineView.as_view(),
+        name="workspace-join-request-decline",
+    ),
     path(
         "<uuid:workspace_id>/members",
         MemberListView.as_view(),

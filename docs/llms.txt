@@ -1,8 +1,8 @@
-# stapel-workspaces 0.40.0
+# stapel-workspaces 0.41.0
 
 Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.
 
-Contract: axes 1 · surface 66 · extension points 5 · operations 27 · error codes 75.
+Contract: axes 1 · surface 76 · extension points 6 · operations 41 · error codes 82.
 Generated from docs/capabilities.json by `stapel-llms-txt` — do not edit; drift-gated by `make contract-check`.
 
 ## Configuration axes — what a product switches on
@@ -15,8 +15,16 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
 ### gate_function
 - apply_first_login_policies — stapel_workspaces.services.apply_first_login_policies
   Demand an org's first-login steps of an account, failing closed.
+- approve_join_request — stapel_workspaces.services.approve_join_request
+  Approve atomically: membership + JOIN_REQUEST_APPROVE_HOOK + decision, or nothing.
+- cancel_join_request — stapel_workspaces.services.cancel_join_request
+  The requester withdraws a pending join request.
 - check_display_name — stapel_workspaces.services.check_display_name
   Ask stapel-profiles' own name canon by name (profiles.validate_display_name) what a display name may contain; returns that module's error.400.display_name_* key or None. Anything here that accepts or writes a name goes through it, and this module keeps no second, differently-strict copy — that drift is what it exists to stop. Best-effort: no provider means no canon applied here, never a locally invented rule.
+- decline_join_request — stapel_workspaces.services.decline_join_request
+  Decline a pending join request with a reason.
+- disable_join_code — stapel_workspaces.services.disable_join_code
+  Turn joining by code off.
 - enforce_require_mfa — stapel_workspaces.services.enforce_require_mfa
   Sweep a workspace's members via auth.mfa_status, suspend the unenrolled, fail-open on an auth hiccup.
 - lock_workspace — stapel_workspaces.services.lock_workspace
@@ -46,6 +54,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   has_active_mandate addressed by user id rather than by user object — the form the workspaces.check_mandate comm provider needs, so the wire answer and the in-process one can never drift into two definitions of "active".
 - has_capability — stapel_workspaces.permissions.has_capability
   True if the user's active membership grants a capability — the everyday authorization check.
+- invitation_addressed_to — stapel_workspaces.services.invitation_addressed_to
+  Whether an invitation names this user (email, or verified phone) — the personal-invitation rule; never compare addresses by hand.
 - is_guest — stapel_workspaces.permissions.is_guest
   THE canonical guest predicate (mandate-model vardict 2026-08-03): true for an authenticated user with no active mandate anywhere — an anonymous session qualifies by construction. Branch dashboards/onboarding on this, never on request.user.is_authenticated.
 - is_member — stapel_workspaces.scope.is_member
@@ -63,6 +73,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
 ### factory
 - accept_invitation — stapel_workspaces.services.accept_invitation
   Resolve a pending invitation into a membership — entitlement check, first-login policies, emits together.
+- access_states — stapel_workspaces.services.access_states
+  A user's standing per workspace (member/suspended/invited/pending/revoked) — what a client routes on instead of guessing from the workspace list.
 - active_workspace_id — stapel_workspaces.scope.active_workspace_id
   The workspace a request acts in (X-Workspace-Id header, else preferred, else DEFAULT_WORKSPACE_ID, else the only one; '' for none) — for another module's ScopeProvider.resolve.
 - capabilities_for — stapel_workspaces.capabilities.capabilities_for
@@ -93,6 +105,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   One anchor page of a workspace's membership history, newest first, workspace-scoped unconditionally — the read behind GET <id>/audit; use it instead of querying the stream by hand.
 - instance_owner_ids — stapel_workspaces.services.instance_owner_ids
   User ids that own the instance — the OWNERs of DEFAULT_WORKSPACE_ID; empty when the deployment never declared one.
+- invitations_addressed_to — stapel_workspaces.services.invitations_addressed_to
+  Live invitations naming a user by email or verified phone.
 - invite_members — stapel_workspaces.services.invite_members
   Invite a batch of addresses — counts the plan's seats and writes the invitations in one locked transaction, so two batches cannot sell the same seat twice.
 - issue_invitation_login_grant — stapel_workspaces.services.issue_invitation_login_grant
@@ -137,16 +151,22 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Withdraw a live invitation under the same compare-and-set lock as accept/decline, recording WHO withdrew it (revoked_by).
 - role_rank — stapel_workspaces.capabilities.role_rank
   Numeric rank of a role, or None — prefer role_at_least/role_exceeds_rank for yes/no.
+- rotate_join_code — stapel_workspaces.services.rotate_join_code
+  Mint a new join code (turns joining by code on; the old one dies).
 - security_settings_for — stapel_workspaces.services.security_settings_for
   Typed, defaulted view of Workspace.settings["security"] — instead of indexing the JSON bag directly.
 - set_preferred_workspace — stapel_workspaces.services.set_preferred_workspace
   Record (or clear) the person's explicit home workspace — the choice DEFAULT_WORKSPACE_ID yields to. Validated against active membership.
 - set_profile_display_name — stapel_workspaces.services.set_profile_display_name
   Write a user's CANONICAL display name through profiles.set_display_name — the named comm write stapel-profiles publishes, which owns the canon, the swappable model, get-or-create and the profile.changed emission. Returns None on success or the error key to answer with (profiles' own 400 key, error.503.profiles_not_configured when nothing is wired, error.503.profiles_unavailable when the call failed). Topology-independent; WorkspaceMember.display_name_hint is only a pre-profile placeholder, not this.
+- submit_join_request — stapel_workspaces.services.submit_join_request
+  File a join request through the host validator; idempotent for a retried submit.
 - suspend_memberships_for_deactivated_user — stapel_workspaces.services.suspend_memberships_for_deactivated_user
   Suspend every membership of a deactivated account, wired to auth's user.deactivated.
 - suspend_memberships_without_mfa — stapel_workspaces.services.suspend_memberships_without_mfa
   Per-user no_mfa suspension sweep wired to auth's user.mfa_disabled — call to force it on demand.
+- workspace_by_join_code — stapel_workspaces.services.workspace_by_join_code
+  Resolve a typed join code to its live workspace (None when unknown or disabled).
 
 ## Extension points — what a product replaces, fork-free
 - AUTH_USER_MODEL [swappable_model]
@@ -155,6 +175,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   A JSON bag on every workspace, PATCHable through the workspace API — the sanctioned place for app-level per-workspace preferences without schema changes.
 - capability_levels [merge_registry]
   Raise individual capabilities to the high step-up level via STAPEL_WORKSPACES["CAPABILITY_LEVELS"] (merged over the builtin members.provision / workspace.security.manage); enforcement arrives with the provisioning wave.
+- membership_entry_hooks [settings_hook]
+  STAPEL_WORKSPACES INVITATION_ACCEPT_HOOK / JOIN_REQUEST_APPROVE_HOOK run inside the membership transaction with the opaque payload; JOIN_REQUEST_VALIDATOR cleans a request's payload. Refuse with hooks.HookRefused.
 - role_capabilities [merge_registry]
   Declare product roles and their capability strings in STAPEL_WORKSPACES["ROLES"] (last-wins over the builtin four; owner is system-protected). Check them via has_capability/require_capability (in-service) or the workspaces.check_capability / check_membership comm Functions (cross-service, no import); frontends read GET /roles and my_capabilities.
 - serializer_seams [class_override]
@@ -167,11 +189,24 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
 - stapel-notifications (optional) — delivers the letters this module requests via request_notification: workspace.invitation (create, address with an account), workspace.invitation.new_user (create, address with none — >= 0.6.1, selected from 0.23), workspace.invitation.reminder (admin resend, >= 0.6.1), workspace.member_password_reset (>= 0.6.1) and the workspace.provisioned_account / workspace.mfa_* family; every one is best-effort — the workspace operation succeeds regardless, and an older notifications catalog drops the unknown type with a logged error
 - stapel-profiles (optional) — the canonical source of a member's display name — this module stores only a name HINT typed at invite/provision time (WorkspaceMember.display_name_hint), never a second copy of the real field. Reads: MemberResponse.display_name resolves through the profiles seam (in-process Profile lookup first, then that module's public POST /batch over PROFILES_SERVICE_URL), falling back to the hint when profiles is absent, unreachable, or has no name yet. Writes (0.19): the roster's PATCH members/{id}/name sets Profile.display_name and publishes profile.changed, and both name-edit endpoints hold the value to that module's validate_display_name canon rather than a second rule of their own — profiles registers no comm Function and publishes no write-somebody-else's-name operation, so the write only exists in a process where profiles is mounted and answers error.503.profiles_unavailable where it is not. Never a hard import either way
 
-## HTTP operations (27) — call by operationId, never by a typed path
+## HTTP operations (41) — call by operationId, never by a typed path
 Paths are relative to `/workspaces/api/v1/`.
 ### Internal
 - GET /internal/{workspace_id}/members/{user_id} — workspaces_api_v1_internal_members_retrieve
 - POST /internal/users/{user_id}/personal — workspaces_api_v1_internal_users_personal_create
+### Join requests
+- DELETE /{workspace_id}/join-code — workspaces_api_v1_join_code_destroy
+- GET /{workspace_id}/join-code — workspaces_api_v1_join_code_retrieve
+- POST /{workspace_id}/join-code/rotate — workspaces_api_v1_join_code_rotate_create
+- GET /join-codes/{code} — workspaces_api_v1_join_codes_retrieve
+- POST /{workspace_id}/join-requests/{join_request_id}/approve — workspaces_api_v1_join_requests_approve_create
+- POST /join-requests — workspaces_api_v1_join_requests_create
+- POST /{workspace_id}/join-requests/{join_request_id}/decline — workspaces_api_v1_join_requests_decline_create
+- GET /{workspace_id}/join-requests — workspaces_api_v1_join_requests_list
+- GET /me/access — workspaces_api_v1_me_access_retrieve
+- POST /me/join-requests/{join_request_id}/cancel — workspaces_api_v1_me_join_requests_cancel_create
+- GET /me/join-requests — workspaces_api_v1_me_join_requests_list
+- GET /me/join-requests/{join_request_id} — workspaces_api_v1_me_join_requests_retrieve
 ### Members
 - GET /{workspace_id}/audit — workspaces_api_v1_audit_list
 - POST /invitations/accept — workspaces_api_v1_invitations_accept_create
@@ -182,6 +217,8 @@ Paths are relative to `/workspaces/api/v1/`.
 - POST /{workspace_id}/invitations/{invitation_id}/resend — workspaces_api_v1_invitations_resend_create
 - GET /invitations/{token} — workspaces_api_v1_invitations_retrieve
 - POST /{workspace_id}/invitations/{invitation_id}/revoke — workspaces_api_v1_invitations_revoke_create
+- POST /me/invitations/{invitation_id}/accept — workspaces_api_v1_me_invitations_accept_create
+- GET /me/invitations — workspaces_api_v1_me_invitations_list
 - DELETE /{workspace_id}/members/{user_id} — workspaces_api_v1_members_destroy
 - POST /{workspace_id}/members/invite — workspaces_api_v1_members_invite_create
 - GET /{workspace_id}/members — workspaces_api_v1_members_list
@@ -200,7 +237,7 @@ Paths are relative to `/workspaces/api/v1/`.
 - GET /{workspace_id} — workspaces_api_v1_retrieve_2
 - GET /roles — workspaces_api_v1_roles_retrieve
 
-## Error codes (75) — the StapelError envelope
+## Error codes (82) — the StapelError envelope
 Render `t(code, params)`; branch UX on the remediation. Localized text lives in docs/errors.<lang>.md, not here.
 - error.400.already_workspace_member [400] fix_input
 - error.400.bad_request [400] fix_input
@@ -223,12 +260,14 @@ Render `t(code, params)`; branch UX on the remediation. Localized text lives in 
 - error.400.field.required [400] fix_input {field}
 - error.400.field.unique [400] fix_input {field}
 - error.400.invalid_ad_id [400] fix_input
+- error.400.invalid_invitation_phone [400] fix_input
 - error.400.invalid_provision_username [400] fix_input
 - error.400.invalid_role [400] fix_input
 - error.400.invitation_already_used [400] fix_input
 - error.400.invitation_declined [400] contact_support
 - error.400.invitation_expired [400] contact_support
 - error.400.invitation_revoked [400] contact_support
+- error.400.payload_too_large [400] fix_input {limit}
 - error.400.too_many_ids [400] fix_input {requested,limit}
 - error.400.validation_error [400] fix_input
 - error.400.verification_failed [400] verify
@@ -250,6 +289,8 @@ Render `t(code, params)`; branch UX on the remediation. Localized text lives in 
 - error.403.workspace_creation_closed [403] contact_support
 - error.404.ad_not_found [404] retry
 - error.404.invitation_not_found [404] fix_input
+- error.404.join_code_not_found [404] fix_input
+- error.404.join_request_not_found [404] fix_input
 - error.404.member_not_found [404] fix_input
 - error.404.not_found [404] retry
 - error.404.verification_challenge_not_found [404] verify
@@ -259,6 +300,9 @@ Render `t(code, params)`; branch UX on the remediation. Localized text lives in 
 - error.408.request_timeout [408] retry
 - error.409.conflict [409] fix_input
 - error.409.email_already_registered [409] reauthenticate
+- error.409.invitation_requires_phone_sign_in [409] reauthenticate
+- error.409.join_request_not_pending [409] fix_input
+- error.409.join_request_pending [409] fix_input
 - error.409.workspace_is_instance_default [409] fix_input
 - error.409.workspace_is_personal [409] fix_input
 - error.410.gone [410] retry

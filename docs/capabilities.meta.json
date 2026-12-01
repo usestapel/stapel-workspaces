@@ -53,6 +53,11 @@
       "name": "capability_levels",
       "kind": "merge_registry",
       "summary": "Raise individual capabilities to the high step-up level via STAPEL_WORKSPACES[\"CAPABILITY_LEVELS\"] (merged over the builtin members.provision / workspace.security.manage); enforcement arrives with the provisioning wave."
+    },
+    {
+      "name": "membership_entry_hooks",
+      "kind": "settings_hook",
+      "summary": "STAPEL_WORKSPACES INVITATION_ACCEPT_HOOK / JOIN_REQUEST_APPROVE_HOOK run inside the membership transaction with the opaque payload; JOIN_REQUEST_VALIDATOR cleans a request's payload. Refuse with hooks.HookRefused."
     }
   ],
   "axes": {
@@ -348,6 +353,46 @@
     "grants": {
       "kind": "predicate",
       "intent": "A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user."
+    },
+    "access_states": {
+      "kind": "factory",
+      "intent": "A user's standing per workspace (member/suspended/invited/pending/revoked) — what a client routes on instead of guessing from the workspace list."
+    },
+    "invitation_addressed_to": {
+      "kind": "predicate",
+      "intent": "Whether an invitation names this user (email, or verified phone) — the personal-invitation rule; never compare addresses by hand."
+    },
+    "invitations_addressed_to": {
+      "kind": "factory",
+      "intent": "Live invitations naming a user by email or verified phone."
+    },
+    "workspace_by_join_code": {
+      "kind": "factory",
+      "intent": "Resolve a typed join code to its live workspace (None when unknown or disabled)."
+    },
+    "rotate_join_code": {
+      "kind": "factory",
+      "intent": "Mint a new join code (turns joining by code on; the old one dies)."
+    },
+    "disable_join_code": {
+      "kind": "gate_function",
+      "intent": "Turn joining by code off."
+    },
+    "submit_join_request": {
+      "kind": "factory",
+      "intent": "File a join request through the host validator; idempotent for a retried submit."
+    },
+    "approve_join_request": {
+      "kind": "gate_function",
+      "intent": "Approve atomically: membership + JOIN_REQUEST_APPROVE_HOOK + decision, or nothing."
+    },
+    "decline_join_request": {
+      "kind": "gate_function",
+      "intent": "Decline a pending join request with a reason."
+    },
+    "cancel_join_request": {
+      "kind": "gate_function",
+      "intent": "The requester withdraws a pending join request."
     }
   }
 }

@@ -1,4 +1,8 @@
 {
+  "error.400.invalid_invitation_phone": {
+    "hash": "c3b10ed2eda864fe",
+    "text": "No es un número de teléfono internacional válido"
+  },
   "error.400.invalid_provision_username": {
     "hash": "b0f3a5f80d96781b",
     "text": "Nombre de usuario no válido para una cuenta aprovisionada"
@@ -6,6 +10,10 @@
   "error.400.invitation_declined": {
     "hash": "1a2de800d95a713d",
     "text": "La invitación ha sido rechazada"
+  },
+  "error.400.payload_too_large": {
+    "hash": "699f7ec74ed567e1",
+    "text": "Los datos adjuntos son demasiado grandes (límite {limit} bytes)"
   },
   "error.402.entitlement_required": {
     "hash": "5f8d76bc6f74a76d",
@@ -35,9 +43,29 @@
     "hash": "726adb4e63e9ae80",
     "text": "Es necesario registrar un factor de verificación."
   },
+  "error.404.join_code_not_found": {
+    "hash": "b845ea5922bca719",
+    "text": "Ningún espacio de trabajo tiene este código"
+  },
+  "error.404.join_request_not_found": {
+    "hash": "e5f4d4b7bd67856d",
+    "text": "Solicitud de ingreso no encontrada"
+  },
   "error.409.email_already_registered": {
     "hash": "715ff9f7621c1ce5",
     "text": "Ya existe una cuenta con este correo electrónico: inicia sesión en su lugar"
+  },
+  "error.409.invitation_requires_phone_sign_in": {
+    "hash": "8b84d6b5c0174dba",
+    "text": "Esta invitación se envió a un número de teléfono: inicia sesión con ese número para aceptarla"
+  },
+  "error.409.join_request_not_pending": {
+    "hash": "33e2264cc019d92b",
+    "text": "Esta solicitud de ingreso ya se decidió o fue retirada"
+  },
+  "error.409.join_request_pending": {
+    "hash": "93f47d67bac081e2",
+    "text": "Ya tienes aquí una solicitud de ingreso pendiente de decisión"
   },
   "error.429.invitation_grant_pending": {
     "hash": "dbf76a961fd53606",

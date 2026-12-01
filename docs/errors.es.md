@@ -1,6 +1,6 @@
 # Errors — Español
 
-`75` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
+`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
 
 | Código | Estado | Parámetros | Acción | Texto |
 |---|---|---|---|---|
@@ -25,12 +25,14 @@
 | `error.400.field.required` | 400 | `field` | `fix_input` | {field} es obligatorio |
 | `error.400.field.unique` | 400 | `field` | `fix_input` | {field} debe ser único |
 | `error.400.invalid_ad_id` | 400 | — | `fix_input` | ID de anuncio no válido |
+| `error.400.invalid_invitation_phone` | 400 | — | `fix_input` | No es un número de teléfono internacional válido |
 | `error.400.invalid_provision_username` | 400 | — | `fix_input` | Nombre de usuario no válido para una cuenta aprovisionada |
 | `error.400.invalid_role` | 400 | — | `fix_input` | Rol no válido |
 | `error.400.invitation_already_used` | 400 | — | `fix_input` | La invitación ya se ha utilizado |
 | `error.400.invitation_declined` | 400 | — | `contact_support` | La invitación ha sido rechazada |
 | `error.400.invitation_expired` | 400 | — | `contact_support` | La invitación ha caducado |
 | `error.400.invitation_revoked` | 400 | — | `contact_support` | La invitación ha sido revocada |
+| `error.400.payload_too_large` | 400 | `limit` | `fix_input` | Los datos adjuntos son demasiado grandes (límite {limit} bytes) |
 | `error.400.too_many_ids` | 400 | `requested`, `limit` | `fix_input` | Demasiados identificadores: {requested} solicitados, como máximo {limit} por solicitud por lotes |
 | `error.400.validation_error` | 400 | — | `fix_input` | Error de validación |
 | `error.400.verification_failed` | 400 | — | `verify` | La verificación ha fallado |
@@ -52,6 +54,8 @@
 | `error.403.workspace_creation_closed` | 403 | — | `contact_support` | Esta instancia no te permite crear espacios de trabajo |
 | `error.404.ad_not_found` | 404 | — | `retry` | Anuncio no encontrado |
 | `error.404.invitation_not_found` | 404 | — | `fix_input` | Invitación no encontrada |
+| `error.404.join_code_not_found` | 404 | — | `fix_input` | Ningún espacio de trabajo tiene este código |
+| `error.404.join_request_not_found` | 404 | — | `fix_input` | Solicitud de ingreso no encontrada |
 | `error.404.member_not_found` | 404 | — | `fix_input` | Miembro no encontrado en este espacio de trabajo |
 | `error.404.not_found` | 404 | — | `retry` | Recurso solicitado no encontrado |
 | `error.404.verification_challenge_not_found` | 404 | — | `verify` | Desafío de verificación no encontrado o caducado |
@@ -61,6 +65,9 @@
 | `error.408.request_timeout` | 408 | — | `retry` | Tiempo de espera de la solicitud agotado |
 | `error.409.conflict` | 409 | — | `fix_input` | El recurso ya existe |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | Ya existe una cuenta con este correo electrónico: inicia sesión en su lugar |
+| `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | Esta invitación se envió a un número de teléfono: inicia sesión con ese número para aceptarla |
+| `error.409.join_request_not_pending` | 409 | — | `fix_input` | Esta solicitud de ingreso ya se decidió o fue retirada |
+| `error.409.join_request_pending` | 409 | — | `fix_input` | Ya tienes aquí una solicitud de ingreso pendiente de decisión |
 | `error.409.workspace_is_instance_default` | 409 | — | `fix_input` | Este es el espacio de trabajo predeterminado de la instancia y no se puede eliminar; primero indica otro |
 | `error.409.workspace_is_personal` | 409 | — | `fix_input` | Un espacio de trabajo personal no se puede eliminar en esta instancia: se vuelve a crear la próxima vez que inicies sesión |
 | `error.410.gone` | 410 | — | `retry` | El recurso se ha eliminado permanentemente |

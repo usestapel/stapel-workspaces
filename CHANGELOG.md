@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.41.0] — 2026-12-02
+
+### Added — membership entry: phone invitations, join codes, join requests, access state
+
+Minor, one migration (`0014_membership_entry`, additive), no consumer edit
+required: every new key defaults to off, an existing email invitation
+behaves exactly as before. New dependency: `phonenumbers>=8.13` (already
+pulled in by stapel-core; now declared).
+
+- **Phone invitations.** `POST <ws>/members/invite` takes `phones` next to
+  `emails` (either may be empty, not both) and an opaque `payload`. A phone
+  is normalised to E.164 the way stapel-auth normalises the phone it
+  verifies; the invitation is texted through the notifications seam as
+  `workspace.invitation.phone` (first send and every resend). It is
+  accepted by the account whose VERIFIED phone is that number — by token
+  (`POST invitations/accept`) or by id (`POST me/invitations/<id>/accept`);
+  `claim` answers `409 error.409.invitation_requires_phone_sign_in` (auth's
+  login grant is email-bound — sign in with the phone instead). One live
+  invitation per (workspace, phone) and exactly one anchor per invitation
+  are database constraints. Preview carries `anchor`, `phone_masked`,
+  `payload`; the admin row carries `anchor`, `phone`, `payload`; the admin
+  list searches phones too.
+- **Host seams** (dotted path or callable, settings only):
+  `INVITATION_ACCEPT_HOOK(*, invitation, member, user, created)` and
+  `JOIN_REQUEST_APPROVE_HOOK(*, join_request, member, actor, created)` run
+  INSIDE the membership transaction — a failure or a
+  `hooks.HookRefused(error_key, status=, params=)` rolls the membership
+  back; `JOIN_REQUEST_VALIDATOR(*, workspace, user, payload) -> dict|None`
+  cleans a request's payload. `PAYLOAD_MAX_BYTES` (4096) bounds both
+  payloads. Boot check `stapel_workspaces.E012` refuses a hook that does
+  not import or is not callable.
+- **Join code.** `Workspace.join_code` (unique, NULL = off).
+  `GET|DELETE <ws>/join-code`, `POST <ws>/join-code/rotate` under the new
+  capability `members.join_code.manage`; `GET join-codes/<code>` returns
+  only `workspace_id`, `workspace_name` and the caller's `access`,
+  throttled per account (`JOIN_CODE_THROTTLE`, `10/min`).
+- **Join requests.** `JoinRequest` (`pending | approved | declined |
+  cancelled`, one pending per (workspace, user) in the database).
+  `POST join-requests` (a retried submit returns the same request),
+  `GET me/join-requests[/<id>]`, `POST me/join-requests/<id>/cancel`,
+  `GET <ws>/join-requests?status=`, `POST <ws>/join-requests/<id>/approve`
+  (`role`, default `JOIN_REQUEST_DEFAULT_ROLE`, rank-gated) and `/decline`
+  (`reason`) under the new capability `members.requests.decide`. Approval
+  re-reads the request under the workspace lock, counts the seat, applies
+  the org's first-login policies and runs the approve hook in one
+  transaction. Events `workspace.join_request_submitted|approved|declined|
+  cancelled` (ids only); approval also emits `workspace.member_joined`.
+- **Access state.** `GET me/access[?workspace_id=]` — per workspace
+  `member | suspended | invited | pending | revoked` (`guest` for the one
+  asked about when none applies), plus `is_guest`. `revoked` reads a new
+  `WorkspaceMemberRemoval` trace that `remove_member` writes when someone
+  else removes a member (leaving on one's own leaves none).
+  `GET me/invitations` lists live invitations naming the caller.
+- The builtin `admin` role gains `members.requests.decide` and
+  `members.join_code.manage` (visible in `GET roles` and in
+  `workspace.member_role_changed.capabilities`).
+- GDPR: account erasure deletes the person's join requests and removal
+  traces and clears them as decider/remover; workspace erasure counts both;
+  export lists join requests.
+- llms.txt budget 7000 -> 8000 for the new surface.
+
+**Needs stapel-notifications:** the catalog does not route
+`workspace.invitation.phone` yet. Until it ships, a host registers it in
+`STAPEL_NOTIFICATIONS["TYPES"]` (`{"channels": ["sms"], "group": "system",
+"transactional": True}`) with the text key
+`notification.workspace.invitation.phone.sms`
+(variables `workspace_name`, `inviter_name`, `accept_url`).
+
 ## [0.40.0] — 2026-11-30
 
 ### Added — `scope`: the request's workspace for other modules' providers

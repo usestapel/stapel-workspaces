@@ -64,6 +64,13 @@ class Workspace(models.Model):
     settings = models.JSONField(default=dict, blank=True)
     storage_used_bytes = models.BigIntegerField(default=0)
     storage_limit_bytes = models.BigIntegerField(default=5 * 1024 * 1024 * 1024)
+    #: Self-service entry code (0.41). NULL = joining by code is off, which
+    #: is every workspace until an admin mints one
+    #: (``services.rotate_join_code``). Knowing the code lets an account
+    #: FILE a join request (:class:`JoinRequest`), never join: an admin
+    #: holding ``members.requests.decide`` still decides. Unique across the
+    #: instance because the lookup is by code alone.
+    join_code = models.CharField(max_length=32, null=True, blank=True, unique=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -327,6 +334,11 @@ class WorkspaceMember(models.Model):
         return f"{self.user_id} @ {self.workspace_id} ({self.role})"
 
 
+#: The two invitation anchors (0.41): the address an invitation is bound to.
+INVITATION_ANCHOR_EMAIL = "email"
+INVITATION_ANCHOR_PHONE = "phone"
+
+
 class InvitationStatus(models.TextChoices):
     """Externally visible invitation states (org-program spec §B2).
 
@@ -423,7 +435,17 @@ class WorkspaceInvitation(models.Model):
     workspace = models.ForeignKey(
         Workspace, on_delete=models.CASCADE, related_name="invitations"
     )
-    email = models.EmailField()
+    #: The invitation's ANCHOR is exactly one of ``email`` / ``phone``
+    #: (0.41; ``workspaces_invitation_one_anchor``). The other is "".
+    email = models.EmailField(blank=True, default="")
+    #: E.164 phone (``+79991234567``) for an invitation delivered by SMS and
+    #: accepted by an account whose VERIFIED phone is this number.
+    phone = models.CharField(max_length=16, blank=True, default="")
+    #: Opaque host data handed to ``INVITATION_ACCEPT_HOOK`` on acceptance,
+    #: inside the transaction that creates the membership. This module never
+    #: reads it. Shown to the admins of the workspace and to the token holder
+    #: (preview), so it must not carry secrets.
+    payload = models.JSONField(default=dict, blank=True)
     role = models.CharField(max_length=32, choices=Role.choices, default=Role.MEMBER)
     invited_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True
@@ -511,12 +533,34 @@ class WorkspaceInvitation(models.Model):
                     accepted_at__isnull=True,
                     declined_at__isnull=True,
                     revoked_at__isnull=True,
-                ),
+                )
+                & ~models.Q(email=""),
                 name="workspaces_invitation_one_live_per_email",
+            ),
+            # The same rule for the phone anchor (0.41).
+            models.UniqueConstraint(
+                fields=["workspace", "phone"],
+                condition=models.Q(
+                    accepted_at__isnull=True,
+                    declined_at__isnull=True,
+                    revoked_at__isnull=True,
+                )
+                & ~models.Q(phone=""),
+                name="workspaces_invitation_one_live_per_phone",
+            ),
+            # Exactly one anchor: an invitation with both would be accepted
+            # by whichever proof arrived first, one with neither by nobody.
+            models.CheckConstraint(
+                condition=(
+                    (~models.Q(email="") & models.Q(phone=""))
+                    | (models.Q(email="") & ~models.Q(phone=""))
+                ),
+                name="workspaces_invitation_one_anchor",
             ),
         ]
         indexes = [
             models.Index(fields=["email"]),
+            models.Index(fields=["phone"]),
             models.Index(fields=["workspace", "accepted_at"]),
         ]
 
@@ -537,6 +581,137 @@ class WorkspaceInvitation(models.Model):
         if self.expires_at and self.expires_at < timezone.now():
             return InvitationStatus.EXPIRED
         return InvitationStatus.PENDING
+
+    @property
+    def anchor(self) -> str:
+        """``"phone"`` for an SMS invitation, else ``"email"``."""
+        return INVITATION_ANCHOR_PHONE if self.phone else INVITATION_ANCHOR_EMAIL
+
+    @property
+    def address(self) -> str:
+        """The invited address, whichever anchor it is."""
+        return self.phone or self.email
+
+
+class JoinRequestStatus(models.TextChoices):
+    """Where a self-service join request stands (stored, unlike invitations:
+    every transition here is somebody's decision, and none is a clock)."""
+
+    PENDING = "pending", "Pending"
+    APPROVED = "approved", "Approved"
+    DECLINED = "declined", "Declined"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class JoinRequestQuerySet(models.QuerySet):
+    def pending(self):
+        """Requests still waiting for a decision."""
+        return self.filter(status=JoinRequestStatus.PENDING)
+
+
+class JoinRequest(models.Model):
+    """An account asking to join a workspace it found by its join code.
+
+    ``payload`` is the host's, validated on submit by
+    ``STAPEL_WORKSPACES["JOIN_REQUEST_VALIDATOR"]`` and handed to
+    ``JOIN_REQUEST_APPROVE_HOOK`` inside the approval transaction; this
+    module never reads it.
+
+        pending ──approve──▶ approved   (membership created, same transaction)
+        pending ──decline──▶ declined   (an admin said no, with a reason)
+        pending ──cancel───▶ cancelled  (the requester withdrew it)
+
+    At most one ``pending`` request per (workspace, user), stated to the
+    database. Decided rows are history and stay; a new request after a
+    decision is a new row.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        Workspace, on_delete=models.CASCADE, related_name="join_requests"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workspace_join_requests",
+    )
+    payload = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=JoinRequestStatus.choices,
+        default=JoinRequestStatus.PENDING,
+    )
+    #: The role the membership was created with (set on approval).
+    role = models.CharField(max_length=32, blank=True, default="")
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="decided_workspace_join_requests",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    #: The decliner's reason, shown to the requester.
+    reason = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = JoinRequestQuerySet.as_manager()
+
+    class Meta:
+        db_table = "workspaces_join_request"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "user"],
+                condition=models.Q(status="pending"),
+                name="workspaces_join_request_one_pending",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["workspace", "status", "created_at"]),
+            models.Index(fields=["user", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} -> {self.workspace_id} ({self.status})"
+
+
+class WorkspaceMemberRemoval(models.Model):
+    """The trace a removal leaves: who was removed from where, and when.
+
+    ``remove_member`` deletes the membership row, so without this nothing
+    could tell "was removed here" from "was never here" — and a client that
+    keeps a workspace open needs exactly that difference to say "your access
+    was closed" instead of showing an empty join screen. One row per
+    (workspace, user), refreshed on a repeated removal; a member leaving on
+    their own leaves no trace. Read by ``services.access_states``.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        Workspace, on_delete=models.CASCADE, related_name="member_removals"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workspace_removals",
+    )
+    removed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    removed_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "workspaces_member_removal"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "user"], name="workspaces_member_removal_unique"
+            ),
+        ]
 
 
 class AuditAction(models.TextChoices):
@@ -569,6 +744,11 @@ class AuditAction(models.TextChoices):
     MEMBER_ROLE_CHANGED = "member_role_changed", "Member role changed"
     MEMBER_SUSPENDED = "member_suspended", "Member suspended"
     MEMBER_UNSUSPENDED = "member_unsuspended", "Member reinstated"
+    JOIN_REQUEST_SUBMITTED = "join_request_submitted", "Join request submitted"
+    JOIN_REQUEST_APPROVED = "join_request_approved", "Join request approved"
+    JOIN_REQUEST_DECLINED = "join_request_declined", "Join request declined"
+    JOIN_REQUEST_CANCELLED = "join_request_cancelled", "Join request cancelled"
+    JOIN_CODE_ROTATED = "join_code_rotated", "Join code changed"
     #: The workspace itself ended. Not a membership transition, but it belongs
     #: in the same journal: it is the last line every membership above leads
     #: to, and a history that stops without saying the org was closed reads as

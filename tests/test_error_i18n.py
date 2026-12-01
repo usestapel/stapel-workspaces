@@ -107,6 +107,21 @@ _MACHINE_RU = {
     "error.429.invitation_grant_pending":
         "Ссылка для входа по этому приглашению ещё действует; запросить "
         "новую можно через {retry_after} с",
+    "error.400.invalid_invitation_phone":
+        "Это не международный номер телефона",
+    "error.400.payload_too_large":
+        "Прикреплённые данные слишком велики (лимит {limit} байт)",
+    "error.409.invitation_requires_phone_sign_in":
+        "Это приглашение отправлено на номер телефона — войдите с этим "
+        "номером, чтобы принять его",
+    "error.404.join_code_not_found":
+        "Нет рабочего пространства с таким кодом",
+    "error.404.join_request_not_found":
+        "Заявка на вступление не найдена",
+    "error.409.join_request_pending":
+        "У вас уже есть заявка на вступление, ожидающая решения",
+    "error.409.join_request_not_pending":
+        "По этой заявке уже принято решение, или она отозвана",
 }
 
 _MACHINE_ES = {
@@ -152,6 +167,21 @@ _MACHINE_ES = {
     "error.429.invitation_grant_pending":
         "El enlace de acceso de esta invitación sigue siendo válido; puedes "
         "solicitar otro en {retry_after} segundos",
+    "error.400.invalid_invitation_phone":
+        "No es un número de teléfono internacional válido",
+    "error.400.payload_too_large":
+        "Los datos adjuntos son demasiado grandes (límite {limit} bytes)",
+    "error.409.invitation_requires_phone_sign_in":
+        "Esta invitación se envió a un número de teléfono: inicia sesión con "
+        "ese número para aceptarla",
+    "error.404.join_code_not_found":
+        "Ningún espacio de trabajo tiene este código",
+    "error.404.join_request_not_found":
+        "Solicitud de ingreso no encontrada",
+    "error.409.join_request_pending":
+        "Ya tienes aquí una solicitud de ingreso pendiente de decisión",
+    "error.409.join_request_not_pending":
+        "Esta solicitud de ingreso ya se decidió o fue retirada",
 }
 
 #: language -> machine-translation table, consulted for the keys the

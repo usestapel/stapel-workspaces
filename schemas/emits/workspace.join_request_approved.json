@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspace.join_request_approved",
+  "description": "A workspace admin approved a join request; the membership and the host's approve hook committed in the same transaction. member_created is false when the requester already held the membership.",
+  "type": "object",
+  "required": [
+    "workspace_id",
+    "join_request_id",
+    "user_id",
+    "role",
+    "decided_by",
+    "member_created"
+  ],
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "join_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "type": "string"
+    },
+    "decided_by": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "member_created": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

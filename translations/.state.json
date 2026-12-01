@@ -20,6 +20,10 @@
       "hash": "6bf1e2ac8003f842",
       "origin": "seed:stapel-builtin"
     },
+    "error.400.invalid_invitation_phone": {
+      "hash": "c3b10ed2eda864fe",
+      "origin": "llm"
+    },
     "error.400.invalid_provision_username": {
       "hash": "b0f3a5f80d96781b",
       "origin": "llm"
@@ -43,6 +47,10 @@
     "error.400.invitation_revoked": {
       "hash": "d53f442d33a83428",
       "origin": "seed:stapel-builtin"
+    },
+    "error.400.payload_too_large": {
+      "hash": "699f7ec74ed567e1",
+      "origin": "llm"
     },
     "error.400.workspace_slug_taken": {
       "hash": "5528c5aa163c1eba",
@@ -84,6 +92,14 @@
       "hash": "775ba9ebc4ae1b22",
       "origin": "seed:stapel-builtin"
     },
+    "error.404.join_code_not_found": {
+      "hash": "b845ea5922bca719",
+      "origin": "llm"
+    },
+    "error.404.join_request_not_found": {
+      "hash": "e5f4d4b7bd67856d",
+      "origin": "llm"
+    },
     "error.404.member_not_found": {
       "hash": "943bebe3011a1e81",
       "origin": "seed:stapel-builtin"
@@ -94,6 +110,18 @@
     },
     "error.409.email_already_registered": {
       "hash": "715ff9f7621c1ce5",
+      "origin": "llm"
+    },
+    "error.409.invitation_requires_phone_sign_in": {
+      "hash": "8b84d6b5c0174dba",
+      "origin": "llm"
+    },
+    "error.409.join_request_not_pending": {
+      "hash": "33e2264cc019d92b",
+      "origin": "llm"
+    },
+    "error.409.join_request_pending": {
+      "hash": "93f47d67bac081e2",
       "origin": "llm"
     },
     "error.409.workspace_is_instance_default": {
@@ -150,6 +178,10 @@
       "hash": "6bf1e2ac8003f842",
       "origin": "seed:stapel-builtin"
     },
+    "error.400.invalid_invitation_phone": {
+      "hash": "c3b10ed2eda864fe",
+      "origin": "llm"
+    },
     "error.400.invalid_provision_username": {
       "hash": "b0f3a5f80d96781b",
       "origin": "llm"
@@ -173,6 +205,10 @@
     "error.400.invitation_revoked": {
       "hash": "d53f442d33a83428",
       "origin": "seed:stapel-builtin"
+    },
+    "error.400.payload_too_large": {
+      "hash": "699f7ec74ed567e1",
+      "origin": "llm"
     },
     "error.400.workspace_slug_taken": {
       "hash": "5528c5aa163c1eba",
@@ -214,6 +250,14 @@
       "hash": "775ba9ebc4ae1b22",
       "origin": "seed:stapel-builtin"
     },
+    "error.404.join_code_not_found": {
+      "hash": "b845ea5922bca719",
+      "origin": "llm"
+    },
+    "error.404.join_request_not_found": {
+      "hash": "e5f4d4b7bd67856d",
+      "origin": "llm"
+    },
     "error.404.member_not_found": {
       "hash": "943bebe3011a1e81",
       "origin": "seed:stapel-builtin"
@@ -224,6 +268,18 @@
     },
     "error.409.email_already_registered": {
       "hash": "715ff9f7621c1ce5",
+      "origin": "llm"
+    },
+    "error.409.invitation_requires_phone_sign_in": {
+      "hash": "8b84d6b5c0174dba",
+      "origin": "llm"
+    },
+    "error.409.join_request_not_pending": {
+      "hash": "33e2264cc019d92b",
+      "origin": "llm"
+    },
+    "error.409.join_request_pending": {
+      "hash": "93f47d67bac081e2",
       "origin": "llm"
     },
     "error.409.workspace_is_instance_default": {

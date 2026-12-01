@@ -71,6 +71,12 @@ from .capabilities import (
     role_has_capability,
 )
 from .dto import (
+    AccessResponse,
+    AccessStateResponse,
+    JoinCodeLookupResponse,
+    JoinCodeResponse,
+    JoinRequestResponse,
+    MyInvitationResponse,
     AuditEventResponse,
     DisplayNameResponse,
     MFAEnforcementStatus,
@@ -88,6 +94,12 @@ from .dto import (
     WorkspaceResponse,
 )
 from .errors import (
+    ERR_400_ALREADY_MEMBER,
+    ERR_400_PAYLOAD_TOO_LARGE,
+    ERR_404_JOIN_CODE_NOT_FOUND,
+    ERR_404_JOIN_REQUEST_NOT_FOUND,
+    ERR_409_JOIN_REQUEST_NOT_PENDING,
+    ERR_409_JOIN_REQUEST_PENDING,
     ERR_400_INVITATION_ALREADY_USED,
     ERR_400_INVITATION_DECLINED,
     ERR_400_INVITATION_EXPIRED,
@@ -105,6 +117,7 @@ from .errors import (
     ERR_404_MEMBER_NOT_FOUND,
     ERR_404_WORKSPACE_NOT_FOUND,
     ERR_409_EMAIL_ALREADY_REGISTERED,
+    ERR_409_INVITATION_REQUIRES_PHONE_SIGN_IN,
     ERR_429_INVITATION_GRANT_PENDING,
     ERR_429_INVITATION_RESEND_COOLDOWN,
     ERR_503_AUTH_UNAVAILABLE,
@@ -112,14 +125,26 @@ from .errors import (
 )
 from .models import (
     InvitationStatus,
+    JoinRequest,
+    JoinRequestStatus,
     Role,
     Workspace,
     WorkspaceInvitation,
     WorkspaceMember,
     WorkspaceType,
 )
-from .permissions import get_membership, require_role, role_at_least
+from .hooks import HookRefused, PayloadTooLarge
+from .permissions import get_membership, is_guest, require_role, role_at_least
+from .phones import mask_phone, verified_phone_of
 from .serializers import (
+    AccessResponseSerializer,
+    JoinCodeLookupResponseSerializer,
+    JoinCodeResponseSerializer,
+    JoinRequestApproveRequestSerializer,
+    JoinRequestCreateRequestSerializer,
+    JoinRequestDeclineRequestSerializer,
+    JoinRequestResponseSerializer,
+    MyInvitationResponseSerializer,
     AuditEventResponseSerializer,
     DisplayNameResponseSerializer,
     DisplayNameUpdateRequestSerializer,
@@ -501,6 +526,9 @@ def _invitation_to_dto(inv: WorkspaceInvitation) -> InvitationResponse:
         display_name=inv.display_name_hint or None,
         revoked_by_id=inv.revoked_by_id,
         last_sent_at=inv.last_sent_at.isoformat() if inv.last_sent_at else None,
+        anchor=inv.anchor,
+        phone=inv.phone or None,
+        payload=inv.payload or {},
     )
 
 
@@ -1039,6 +1067,8 @@ class MemberInviteView(BillingSeamMixin, SerializerSeamsMixin, APIView):
             invitations = services.invite_members(
                 workspace=ws,
                 emails=data.emails,
+                phones=getattr(data, "phones", None) or [],
+                payload=getattr(data, "payload", None),
                 role=data.role,
                 invited_by=request.user,
                 display_name=getattr(data, "display_name", None),
@@ -1150,7 +1180,7 @@ class WorkspaceInvitationListView(SerializerSeamsMixin, APIView):
                 required=False,
                 description=(
                     "Case-insensitive substring filter on the invited "
-                    "email address."
+                    "email address or phone number."
                 ),
             ),
         ],
@@ -1177,7 +1207,9 @@ class WorkspaceInvitationListView(SerializerSeamsMixin, APIView):
         invitations = predicate(ws.invitations.all())
         search = (request.query_params.get("search") or "").strip()
         if search:
-            invitations = invitations.filter(email__icontains=search)
+            invitations = invitations.filter(
+                Q(email__icontains=search) | Q(phone__icontains=search)
+            )
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(invitations, request)
         response_cls = self.get_response_serializer_class()
@@ -1973,50 +2005,68 @@ class InvitationAcceptView(BillingSeamMixin, SerializerSeamsMixin, APIView):
         if err:
             return err
         # Invitations are personal: any token holder must not be able to
-        # join with the invited role under a different account.
-        if (request.user.email or "").lower() != inv.email.lower():
+        # join with the invited role under a different account. Email
+        # anchor: the account's address; phone anchor: its VERIFIED phone.
+        if not services.invitation_addressed_to(inv, request.user):
             return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)
         if inv.workspace.deleted_at:
             return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)
-        try:
-            member = services.accept_invitation(invitation=inv, user=request.user)
-        except entitlements.EntitlementDenied as denied:
-            # Entitlement seam (spec §D2): the plan ceiling is re-checked on
-            # accept — the org's plan may have changed since the invite.
-            return StapelErrorResponse(
-                402,
-                ERR_402_MEMBER_LIMIT_REACHED,
-                params={
-                    "limit": denied.result.limit
-                    if denied.result.limit is not None
-                    else 0
-                },
-            )
-        except services.ProvisionError as failure:
-            # The org configured first-login policies (#90) and auth
-            # refused to raise them structurally. The membership rolled
-            # back with the transaction: an org that demands a step before
-            # admission does not get a member who skipped it.
-            return StapelErrorResponse(
-                _status_of_error_key(failure.error_key), failure.error_key
-            )
-        except (FunctionNotRegistered, FunctionRouteNotConfigured):
-            # Same seam, wiring half: auth is not reachable, so the
-            # configured precondition cannot be applied. Honest 503 — this
-            # seam never degrades to allow. Only orgs that configured
-            # policies can reach here; everyone else never calls auth on
-            # this path at all.
-            return StapelErrorResponse(503, ERR_503_AUTH_UNAVAILABLE)
-        except ValueError:
-            return StapelErrorResponse(400, ERR_400_INVITATION_ALREADY_USED)
-        return StapelResponse(
-            self.get_response_serializer_class()(
-                _member_to_dto(
-                    member, _member_display_names([member]).get(str(member.user_id)),
-                    viewer_id=request.user.id,
-                )
+        return _accept_invitation_response(self, request, inv)
+
+
+def _hook_refused_response(refusal):
+    """The host's own error for a refused hook (see ``hooks.HookRefused``)."""
+    status_code = refusal.status if 400 <= int(refusal.status) < 500 else 400
+    return StapelErrorResponse(status_code, refusal.error_key, params=refusal.params or None)
+
+
+def _accept_invitation_response(view, request, inv):
+    """Accept *inv* for the caller and answer like ``InvitationAcceptView``.
+
+    Shared by the token path and the by-id path (``me/invitations/<id>/
+    accept``); the caller has already proved the invitation names them.
+    """
+    try:
+        member = services.accept_invitation(invitation=inv, user=request.user)
+    except HookRefused as refusal:
+        return _hook_refused_response(refusal)
+    except entitlements.EntitlementDenied as denied:
+        # Entitlement seam (spec §D2): the plan ceiling is re-checked on
+        # accept — the org's plan may have changed since the invite.
+        return StapelErrorResponse(
+            402,
+            ERR_402_MEMBER_LIMIT_REACHED,
+            params={
+                "limit": denied.result.limit
+                if denied.result.limit is not None
+                else 0
+            },
+        )
+    except services.ProvisionError as failure:
+        # The org configured first-login policies (#90) and auth
+        # refused to raise them structurally. The membership rolled
+        # back with the transaction: an org that demands a step before
+        # admission does not get a member who skipped it.
+        return StapelErrorResponse(
+            _status_of_error_key(failure.error_key), failure.error_key
+        )
+    except (FunctionNotRegistered, FunctionRouteNotConfigured):
+        # Same seam, wiring half: auth is not reachable, so the
+        # configured precondition cannot be applied. Honest 503 — this
+        # seam never degrades to allow. Only orgs that configured
+        # policies can reach here; everyone else never calls auth on
+        # this path at all.
+        return StapelErrorResponse(503, ERR_503_AUTH_UNAVAILABLE)
+    except ValueError:
+        return StapelErrorResponse(400, ERR_400_INVITATION_ALREADY_USED)
+    return StapelResponse(
+        view.get_response_serializer_class()(
+            _member_to_dto(
+                member, _member_display_names([member]).get(str(member.user_id)),
+                viewer_id=request.user.id,
             )
         )
+    )
 
 
 @extend_schema(tags=["Members"])
@@ -2050,10 +2100,13 @@ class InvitationPreviewView(TokenPathNoLogMixin, SerializerSeamsMixin, APIView):
                 InvitationPreviewResponse(
                     workspace_name=inv.workspace.name,
                     role=inv.role,
-                    email_masked=_mask_email(inv.email),
+                    email_masked=_mask_email(inv.email) if inv.email else "",
                     status=inv.status,
-                    email_registered=_email_registered(inv.email),
+                    email_registered=bool(inv.email) and _email_registered(inv.email),
                     expires_at=inv.expires_at.isoformat(),
+                    anchor=inv.anchor,
+                    phone_masked=mask_phone(inv.phone),
+                    payload=inv.payload or {},
                 )
             )
         )
@@ -2116,10 +2169,16 @@ class InvitationDeclineView(TokenPathNoLogMixin, SerializerSeamsMixin, APIView):
         # request with no session, or one whose session names no address at
         # all, rests on the token instead and is recorded with no actor.
         actor = request.user if request.user.is_authenticated else None
-        actor_email = (getattr(actor, "email", "") or "").lower()
-        if actor_email and actor_email != inv.email.lower():
+        if inv.phone:
+            # Phone anchor: only a VERIFIED phone names anybody.
+            actor_address = verified_phone_of(actor) if actor else None
+            invited_address = inv.phone
+        else:
+            actor_address = (getattr(actor, "email", "") or "").lower()
+            invited_address = inv.email.lower()
+        if actor_address and actor_address != invited_address:
             return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)
-        if not actor_email:
+        if not actor_address:
             actor = None
         try:
             services.decline_invitation(invitation=inv, user=actor)
@@ -2167,6 +2226,10 @@ class InvitationClaimView(TokenPathNoLogMixin, SerializerSeamsMixin, APIView):
         err = _invitation_state_error(inv)
         if err:
             return err
+        if inv.phone:
+            # Auth's login grant is bound to an email. A phone invitation is
+            # taken up by signing in with that phone (OTP), then accepting.
+            return StapelErrorResponse(409, ERR_409_INVITATION_REQUIRES_PHONE_SIGN_IN)
         if _email_registered(inv.email):
             return StapelErrorResponse(409, ERR_409_EMAIL_ALREADY_REGISTERED)
         language = parse_accept_language(
@@ -2445,3 +2508,590 @@ class WorkspaceAuditView(SerializerSeamsMixin, APIView):
                 "count": len(items),
             }
         )
+
+
+# ---------------------------------------------------------------------------
+# Membership entry (0.41): join code, join requests, access state, the
+# caller's own invitations.
+# ---------------------------------------------------------------------------
+
+
+class JoinCodeThrottle(ScopedRateThrottle):
+    """Per-account rate for the join-code lookup and the request submit.
+
+    A join code is typed by hand, so it is short; the throttle is what makes
+    guessing one cost more than asking for it. The rate is the module's
+    (``STAPEL_WORKSPACES["JOIN_CODE_THROTTLE"]``), like ``InvitationThrottle``.
+    """
+
+    scope = "workspace-join-code"
+
+    def get_rate(self):
+        from .conf import workspaces_settings
+
+        return workspaces_settings.JOIN_CODE_THROTTLE
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def _is_guest_session(user) -> bool:
+    """An anonymous (guest) session: authenticated, names nobody."""
+    return bool(getattr(user, "is_anonymous", False))
+
+
+def _join_request_to_dto(jr, display_name=None) -> JoinRequestResponse:
+    return JoinRequestResponse(
+        id=jr.pk,
+        workspace_id=jr.workspace_id,
+        workspace_name=jr.workspace.name,
+        user_id=jr.user_id,
+        status=str(jr.status),
+        payload=jr.payload or {},
+        created_at=jr.created_at.isoformat(),
+        display_name=display_name,
+        role=jr.role or "",
+        reason=jr.reason or "",
+        decided_by_id=jr.decided_by_id,
+        decided_at=_iso(jr.decided_at),
+    )
+
+
+def _workspace_or_404(workspace_id):
+    ws = Workspace.objects.filter(id=workspace_id, deleted_at__isnull=True).first()
+    return ws, (None if ws else StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND))
+
+
+def _access_entry(entry: dict) -> AccessStateResponse:
+    return AccessStateResponse(
+        workspace_id=entry["workspace_id"],
+        workspace_name=entry["workspace_name"],
+        state=entry["state"],
+        since=_iso(entry.get("since")),
+        invitation_id=entry.get("invitation_id"),
+        join_request_id=entry.get("join_request_id"),
+    )
+
+
+class _JoinCodeBase(SerializerSeamsMixin, APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    response_serializer_class = JoinCodeResponseSerializer
+    capability = "members.join_code.manage"
+
+    def _resolve(self, request, workspace_id):
+        ws, err = _workspace_or_404(workspace_id)
+        if err:
+            return None, err
+        err = _capability_check(
+            get_membership(ws.id, request.user.id, include_suspended=True),
+            self.capability,
+        )
+        return (None, err) if err else (ws, None)
+
+
+@extend_schema(tags=["Join requests"])
+class JoinCodeView(_JoinCodeBase):
+    """The workspace's join code: read it, or turn joining by code off.
+
+    Gated on ``members.join_code.manage``. ``POST .../join-code/rotate``
+    mints a new one (and turns joining by code on).
+    """
+
+    @extend_schema(responses={200: JoinCodeResponseSerializer})
+    def get(self, request, workspace_id):  # noqa: R007
+        ws, err = self._resolve(request, workspace_id)
+        if err:
+            return err
+        return StapelResponse(
+            self.get_response_serializer_class()(JoinCodeResponse(join_code=ws.join_code))
+        )
+
+    @extend_schema(request=None, responses={204: None})
+    def delete(self, request, workspace_id):  # noqa: R007
+        ws, err = self._resolve(request, workspace_id)
+        if err:
+            return err
+        try:
+            services.disable_join_code(workspace=ws, actor=request.user)
+        except Workspace.DoesNotExist:
+            return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+        return StapelResponse(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(tags=["Join requests"])
+class JoinCodeRotateView(_JoinCodeBase):
+    """Mint a new join code; the previous one stops working at once."""
+
+    @extend_schema(request=None, responses={200: JoinCodeResponseSerializer})
+    def post(self, request, workspace_id):  # noqa: R007
+        ws, err = self._resolve(request, workspace_id)
+        if err:
+            return err
+        try:
+            code = services.rotate_join_code(workspace=ws, actor=request.user)
+        except Workspace.DoesNotExist:
+            return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+        return StapelResponse(
+            self.get_response_serializer_class()(JoinCodeResponse(join_code=code))
+        )
+
+
+@extend_schema(tags=["Join requests"])
+class JoinCodeLookupView(SerializerSeamsMixin, APIView):
+    """What a join code leads to: the workspace's id and name, nothing else.
+
+    No members, no settings, no owner: the code is something people pass
+    around, so its answer is what a stranger may know. Throttled per
+    account (``JOIN_CODE_THROTTLE``); an unknown code and a disabled one
+    are the same 404. Signed-in accounts only — a guest session cannot file
+    the request this lookup leads to.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    throttle_classes = [JoinCodeThrottle]
+    throttle_scope = "workspace-join-code"
+    response_serializer_class = JoinCodeLookupResponseSerializer
+
+    @extend_schema(responses={200: JoinCodeLookupResponseSerializer})
+    def get(self, request, code):  # noqa: R007
+        if _is_guest_session(request.user):
+            return StapelErrorResponse(404, ERR_404_JOIN_CODE_NOT_FOUND)
+        ws = services.workspace_by_join_code(code)
+        if ws is None:
+            return StapelErrorResponse(404, ERR_404_JOIN_CODE_NOT_FOUND)
+        entries = services.access_states(request.user, workspace_id=ws.id)
+        return StapelResponse(
+            self.get_response_serializer_class()(
+                JoinCodeLookupResponse(
+                    workspace_id=ws.id,
+                    workspace_name=ws.name,
+                    access=entries[0]["state"] if entries else services.ACCESS_GUEST,
+                )
+            )
+        )
+
+
+@extend_schema(tags=["Join requests"])
+class JoinRequestCreateView(SerializerSeamsMixin, APIView):
+    """File a join request with a workspace's join code.
+
+    201 with the new request; 200 with the existing one when the same
+    request is already pending (a retried submit); 409
+    ``join_request_pending`` when a different one is; 400
+    ``already_workspace_member`` for a member. The host validator's refusal
+    answers with the host's own error key.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    throttle_classes = [JoinCodeThrottle]
+    throttle_scope = "workspace-join-code"
+    request_serializer_class = JoinRequestCreateRequestSerializer
+    response_serializer_class = JoinRequestResponseSerializer
+
+    @extend_schema(
+        request=JoinRequestCreateRequestSerializer,
+        responses={201: JoinRequestResponseSerializer, 200: JoinRequestResponseSerializer},
+    )
+    def post(self, request):  # noqa: R007
+        ser = self.get_request_serializer_class()(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        if _is_guest_session(request.user):
+            return StapelErrorResponse(404, ERR_404_JOIN_CODE_NOT_FOUND)
+        ws = services.workspace_by_join_code(data.join_code)
+        if ws is None:
+            return StapelErrorResponse(404, ERR_404_JOIN_CODE_NOT_FOUND)
+        try:
+            jr, created = services.submit_join_request(
+                workspace=ws, user=request.user, payload=data.payload
+            )
+        except services.AlreadyMember:
+            return StapelErrorResponse(400, ERR_400_ALREADY_MEMBER)
+        except services.JoinRequestPending as pending:
+            return StapelErrorResponse(
+                409,
+                ERR_409_JOIN_REQUEST_PENDING,
+                params={"join_request_id": str(pending.join_request.pk)},
+            )
+        except HookRefused as refusal:
+            return _hook_refused_response(refusal)
+        except PayloadTooLarge:
+            from .conf import payload_max_bytes
+
+            return StapelErrorResponse(
+                400, ERR_400_PAYLOAD_TOO_LARGE, params={"limit": payload_max_bytes()}
+            )
+        return StapelResponse(
+            self.get_response_serializer_class()(_join_request_to_dto(jr)),
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+@extend_schema(tags=["Join requests"])
+class MyJoinRequestListView(SerializerSeamsMixin, APIView):
+    """The caller's own join requests, newest first, every status."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    # Answers an empty list to a guest session: the truth, not a 403.
+    stapel_anonymous_access = ANONYMOUS_ALLOWED
+    response_serializer_class = JoinRequestResponseSerializer
+
+    @extend_schema(responses={200: JoinRequestResponseSerializer(many=True)})
+    def get(self, request):  # noqa: R007
+        rows = (
+            JoinRequest.objects.filter(
+                user=request.user, workspace__deleted_at__isnull=True
+            )
+            .select_related("workspace")
+            .order_by("-created_at")[:100]
+        )
+        response_cls = self.get_response_serializer_class()
+        return StapelResponse([response_cls(_join_request_to_dto(jr)).data for jr in rows])
+
+
+class _MyJoinRequestMixin:
+    def _mine(self, request, join_request_id):
+        jr = (
+            JoinRequest.objects.select_related("workspace")
+            .filter(
+                pk=join_request_id,
+                user=request.user,
+                workspace__deleted_at__isnull=True,
+            )
+            .first()
+        )
+        if jr is None:
+            return None, StapelErrorResponse(404, ERR_404_JOIN_REQUEST_NOT_FOUND)
+        return jr, None
+
+
+@extend_schema(tags=["Join requests"])
+class MyJoinRequestDetailView(_MyJoinRequestMixin, SerializerSeamsMixin, APIView):
+    """One of the caller's own join requests (its current status)."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_ALLOWED
+    response_serializer_class = JoinRequestResponseSerializer
+
+    @extend_schema(responses={200: JoinRequestResponseSerializer})
+    def get(self, request, join_request_id):  # noqa: R007
+        jr, err = self._mine(request, join_request_id)
+        if err:
+            return err
+        return StapelResponse(self.get_response_serializer_class()(_join_request_to_dto(jr)))
+
+
+@extend_schema(tags=["Join requests"])
+class MyJoinRequestCancelView(_MyJoinRequestMixin, SerializerSeamsMixin, APIView):
+    """Withdraw the caller's own pending join request."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_ALLOWED
+    response_serializer_class = JoinRequestResponseSerializer
+
+    @extend_schema(request=None, responses={200: JoinRequestResponseSerializer})
+    def post(self, request, join_request_id):  # noqa: R007
+        jr, err = self._mine(request, join_request_id)
+        if err:
+            return err
+        try:
+            jr = services.cancel_join_request(join_request=jr, user=request.user)
+        except services.JoinRequestNotPending:
+            return StapelErrorResponse(409, ERR_409_JOIN_REQUEST_NOT_PENDING)
+        return StapelResponse(self.get_response_serializer_class()(_join_request_to_dto(jr)))
+
+
+class JoinRequestPagination(InvitationPagination):
+    """Anchor pagination over ``created_at``, newest first (as invitations)."""
+
+
+#: ``status`` filter of the admin list → which rows.
+JOIN_REQUEST_LIST_FILTERS = {
+    "pending": lambda qs: qs.pending(),
+    "approved": lambda qs: qs.filter(status=JoinRequestStatus.APPROVED),
+    "declined": lambda qs: qs.filter(status=JoinRequestStatus.DECLINED),
+    "cancelled": lambda qs: qs.filter(status=JoinRequestStatus.CANCELLED),
+    "all": lambda qs: qs,
+}
+
+
+@extend_schema(tags=["Join requests"])
+class WorkspaceJoinRequestListView(SerializerSeamsMixin, APIView):
+    """The workspace's join requests, for whoever decides them.
+
+    Gated on ``members.requests.decide``. ``?status=`` defaults to
+    ``pending``. Each row carries the requester's name (stapel-profiles)
+    and the host payload as filed.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    pagination_class = JoinRequestPagination
+    response_serializer_class = JoinRequestResponseSerializer
+
+    @extend_schema(
+        responses={200: JoinRequestResponseSerializer(many=True)},
+        parameters=[
+            OpenApiParameter(
+                name="status",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                enum=sorted(JOIN_REQUEST_LIST_FILTERS),
+                description="Which requests to return; `pending` by default.",
+            ),
+        ],
+    )
+    def get(self, request, workspace_id):  # noqa: R007
+        ws, err = _workspace_or_404(workspace_id)
+        if err:
+            return err
+        err = _capability_check(
+            get_membership(ws.id, request.user.id, include_suspended=True),
+            "members.requests.decide",
+        )
+        if err:
+            return err
+        wanted = (request.query_params.get("status") or "pending").strip()
+        predicate = JOIN_REQUEST_LIST_FILTERS.get(wanted)
+        if predicate is None:
+            return StapelErrorResponse(
+                400, "error.400.field.invalid_choice", params={"field": "status"}
+            )
+        rows = predicate(ws.join_requests.select_related("workspace"))
+        paginator = self.pagination_class()
+        page = list(paginator.paginate_queryset(rows, request))
+        names = services._fetch_profile_display_names(jr.user_id for jr in page)
+        response_cls = self.get_response_serializer_class()
+        items = [
+            response_cls(_join_request_to_dto(jr, names.get(str(jr.user_id)))).data
+            for jr in page
+        ]
+        return paginator.get_paginated_response(items)
+
+
+class _WorkspaceJoinRequestActionView(BillingSeamMixin, SerializerSeamsMixin, APIView):
+    """Shared resolution: one 404 for an unknown id and a foreign one."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    response_serializer_class = JoinRequestResponseSerializer
+
+    def _resolve(self, request, workspace_id, join_request_id):
+        ws, err = _workspace_or_404(workspace_id)
+        if err:
+            return None, None, err
+        membership = get_membership(ws.id, request.user.id, include_suspended=True)
+        err = _capability_check(membership, "members.requests.decide")
+        if err:
+            return None, None, err
+        jr = (
+            JoinRequest.objects.select_related("workspace")
+            .filter(pk=join_request_id, workspace_id=ws.id)
+            .first()
+        )
+        if jr is None:
+            return None, None, StapelErrorResponse(404, ERR_404_JOIN_REQUEST_NOT_FOUND)
+        return membership, jr, None
+
+
+@extend_schema(tags=["Join requests"])
+class JoinRequestApproveView(_WorkspaceJoinRequestActionView):
+    """Approve: membership + host hook + decision in one transaction.
+
+    ``role`` defaults to ``JOIN_REQUEST_DEFAULT_ROLE`` and is held to the
+    approver's rank like an invitation's. A request already decided answers
+    409 ``join_request_not_pending`` — approving twice joins nobody twice.
+    """
+
+    request_serializer_class = JoinRequestApproveRequestSerializer
+
+    @extend_schema(
+        request=JoinRequestApproveRequestSerializer,
+        responses={200: JoinRequestResponseSerializer},
+    )
+    def post(self, request, workspace_id, join_request_id):  # noqa: R007
+        from .conf import workspaces_settings
+
+        membership, jr, err = self._resolve(request, workspace_id, join_request_id)
+        if err:
+            return err
+        ser = self.get_request_serializer_class()(data=request.data or {})
+        ser.is_valid(raise_exception=True)
+        role = getattr(ser.validated_data, "role", None) or str(
+            workspaces_settings.JOIN_REQUEST_DEFAULT_ROLE or Role.MEMBER
+        )
+        if role == Role.OWNER or role not in effective_roles():
+            return StapelErrorResponse(400, "error.400.invalid_role")
+        err = _rank_check(membership.role, role)
+        if err:
+            return err
+        try:
+            jr, _member = services.approve_join_request(
+                join_request=jr, actor=request.user, role=role
+            )
+        except services.JoinRequestNotPending:
+            return StapelErrorResponse(409, ERR_409_JOIN_REQUEST_NOT_PENDING)
+        except HookRefused as refusal:
+            return _hook_refused_response(refusal)
+        except entitlements.EntitlementDenied as denied:
+            limit = denied.result.limit
+            return StapelErrorResponse(
+                402,
+                ERR_402_MEMBER_LIMIT_REACHED,
+                params={"limit": limit if limit is not None else 0},
+            )
+        except services.ProvisionError as failure:
+            return StapelErrorResponse(
+                _status_of_error_key(failure.error_key), failure.error_key
+            )
+        except (FunctionNotRegistered, FunctionRouteNotConfigured):
+            return StapelErrorResponse(503, ERR_503_AUTH_UNAVAILABLE)
+        except ValueError:
+            return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+        return StapelResponse(self.get_response_serializer_class()(_join_request_to_dto(jr)))
+
+
+@extend_schema(tags=["Join requests"])
+class JoinRequestDeclineView(_WorkspaceJoinRequestActionView):
+    """Decline with an optional reason the requester will see."""
+
+    request_serializer_class = JoinRequestDeclineRequestSerializer
+
+    @extend_schema(
+        request=JoinRequestDeclineRequestSerializer,
+        responses={200: JoinRequestResponseSerializer},
+    )
+    def post(self, request, workspace_id, join_request_id):  # noqa: R007
+        _membership, jr, err = self._resolve(request, workspace_id, join_request_id)
+        if err:
+            return err
+        ser = self.get_request_serializer_class()(data=request.data or {})
+        ser.is_valid(raise_exception=True)
+        try:
+            jr = services.decline_join_request(
+                join_request=jr,
+                actor=request.user,
+                reason=getattr(ser.validated_data, "reason", "") or "",
+            )
+        except services.JoinRequestNotPending:
+            return StapelErrorResponse(409, ERR_409_JOIN_REQUEST_NOT_PENDING)
+        return StapelResponse(self.get_response_serializer_class()(_join_request_to_dto(jr)))
+
+
+@extend_schema(tags=["Join requests"])
+class AccessView(SerializerSeamsMixin, APIView):
+    """The caller's standing per workspace — what a client routes on.
+
+    ``member`` / ``suspended`` / ``invited`` / ``pending`` / ``revoked``,
+    one entry per workspace the caller has any standing in; with
+    ``?workspace_id=`` exactly one entry (``guest`` when there is none).
+    Read live from the database on every call, so a removal shows on the
+    next request. Open to guest sessions: their answer is ``is_guest``.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_ALLOWED
+    response_serializer_class = AccessResponseSerializer
+
+    @extend_schema(
+        responses={200: AccessResponseSerializer},
+        parameters=[
+            OpenApiParameter(
+                name="workspace_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="Narrow the answer to one workspace (UUID).",
+            ),
+        ],
+    )
+    def get(self, request):  # noqa: R007
+        raw = (request.query_params.get("workspace_id") or "").strip()
+        workspace_id = None
+        if raw:
+            try:
+                workspace_id = UUID(raw)
+            except ValueError:
+                return StapelErrorResponse(
+                    400, "error.400.field.invalid", params={"field": "workspace_id"}
+                )
+        entries = [_access_entry(e) for e in services.access_states(request.user, workspace_id)]
+        if workspace_id is not None and not entries:
+            ws = Workspace.objects.filter(id=workspace_id, deleted_at__isnull=True).first()
+            if ws is None:
+                return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+            entries = [
+                AccessStateResponse(
+                    workspace_id=ws.id, workspace_name=ws.name, state=services.ACCESS_GUEST
+                )
+            ]
+        return StapelResponse(
+            self.get_response_serializer_class()(
+                AccessResponse(is_guest=is_guest(request.user), workspaces=entries)
+            )
+        )
+
+
+def _my_invitation_to_dto(inv) -> MyInvitationResponse:
+    return MyInvitationResponse(
+        id=inv.pk,
+        workspace_id=inv.workspace_id,
+        workspace_name=inv.workspace.name,
+        role=inv.role,
+        anchor=inv.anchor,
+        expires_at=inv.expires_at.isoformat(),
+        payload=inv.payload or {},
+    )
+
+
+@extend_schema(tags=["Members"])
+class MyInvitationListView(SerializerSeamsMixin, APIView):
+    """Live invitations that name the caller — by email, or by VERIFIED phone.
+
+    What lets an app that was opened without the invitation link still
+    show "you are invited": signing in proves the address the link would
+    have proved.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_ALLOWED
+    response_serializer_class = MyInvitationResponseSerializer
+
+    @extend_schema(responses={200: MyInvitationResponseSerializer(many=True)})
+    def get(self, request):  # noqa: R007
+        rows = services.invitations_addressed_to(request.user).order_by("-created_at")[:100]
+        response_cls = self.get_response_serializer_class()
+        return StapelResponse([response_cls(_my_invitation_to_dto(i)).data for i in rows])
+
+
+@extend_schema(tags=["Members"])
+class MyInvitationAcceptView(BillingSeamMixin, SerializerSeamsMixin, APIView):
+    """Accept an invitation that names the caller, by its id.
+
+    The same acceptance as ``POST invitations/accept`` with the token; the
+    proof is the caller's own verified address instead of the link. An id
+    that does not name the caller is the same 404 as an unknown one.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    stapel_anonymous_access = ANONYMOUS_DENIED
+    response_serializer_class = MemberResponseSerializer
+
+    @extend_schema(request=None, responses={200: MemberResponseSerializer})
+    def post(self, request, invitation_id):  # noqa: R007
+        inv = (
+            WorkspaceInvitation.objects.select_related("workspace")
+            .filter(pk=invitation_id, workspace__deleted_at__isnull=True)
+            .first()
+        )
+        if inv is None or not services.invitation_addressed_to(inv, request.user):
+            return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)
+        err = _invitation_state_error(inv)
+        if err:
+            return err
+        return _accept_invitation_response(self, request, inv)

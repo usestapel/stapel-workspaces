@@ -320,3 +320,42 @@ def check_billing_seam_wired(app_configs, **kwargs):
              "STAPEL_WORKSPACES['ALLOW_UNBILLED'] = True.",
         id="stapel_workspaces.E011",
     )]
+
+
+#: The membership-entry hooks (0.41) — see ``hooks.py``.
+_ENTRY_HOOKS = (
+    "INVITATION_ACCEPT_HOOK",
+    "JOIN_REQUEST_VALIDATOR",
+    "JOIN_REQUEST_APPROVE_HOOK",
+)
+
+
+@checks.register(checks.Tags.compatibility)
+def check_entry_hooks(app_configs, **kwargs):
+    """E: a configured membership-entry hook must resolve to a callable.
+
+    Unset (the default) is fine and silent. A dotted path that does not
+    import, or names something that cannot be called, would otherwise fail
+    on the first acceptance or approval — after the user pressed the
+    button — so it is refused at boot instead.
+    """
+    from .conf import workspaces_settings
+
+    errors = []
+    for key in _ENTRY_HOOKS:
+        try:
+            value = getattr(workspaces_settings, key)
+        except Exception as exc:  # noqa: BLE001 - import failure is the finding
+            errors.append(checks.Error(
+                f"STAPEL_WORKSPACES['{key}'] does not import: {exc}",
+                hint="Point it at a callable (dotted path) or leave it None.",
+                id="stapel_workspaces.E012",
+            ))
+            continue
+        if value is not None and not callable(value):
+            errors.append(checks.Error(
+                f"STAPEL_WORKSPACES['{key}'] is not callable: {value!r}",
+                hint="Point it at a callable (dotted path) or leave it None.",
+                id="stapel_workspaces.E012",
+            ))
+    return errors

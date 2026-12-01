@@ -57,6 +57,16 @@ ERR_503_PROFILES_UNAVAILABLE = "error.503.profiles_unavailable"
 #: one. A configuration fact, not an outage — see the remediation note
 #: below and env-address-class v2 §2.
 ERR_503_PROFILES_NOT_CONFIGURED = "error.503.profiles_not_configured"
+#: Membership entry (0.41): phone invitations, join codes, join requests.
+ERR_400_INVALID_INVITATION_PHONE = "error.400.invalid_invitation_phone"
+ERR_400_PAYLOAD_TOO_LARGE = "error.400.payload_too_large"
+#: The claim step mints an EMAIL login grant; a phone invitation is taken up
+#: by signing in with the invited phone instead.
+ERR_409_INVITATION_REQUIRES_PHONE_SIGN_IN = "error.409.invitation_requires_phone_sign_in"
+ERR_404_JOIN_CODE_NOT_FOUND = "error.404.join_code_not_found"
+ERR_404_JOIN_REQUEST_NOT_FOUND = "error.404.join_request_not_found"
+ERR_409_JOIN_REQUEST_PENDING = "error.409.join_request_pending"
+ERR_409_JOIN_REQUEST_NOT_PENDING = "error.409.join_request_not_pending"
 
 # Display-name keys BORROWED from stapel-profiles, not minted here.
 #
@@ -131,6 +141,15 @@ WORKSPACES_ERRORS = {
     ERR_400_INVALID_PROVISION_USERNAME: "Invalid username for a provisioned account",
     ERR_403_ROLE_EXCEEDS_INVITER_RANK: "You cannot grant a role that outranks your own ({role})",
     ERR_503_PROFILES_UNAVAILABLE: "The profiles service is unavailable; try again later",
+    ERR_400_INVALID_INVITATION_PHONE: "Not a valid international phone number",
+    ERR_400_PAYLOAD_TOO_LARGE: "The attached data is too large (limit {limit} bytes)",
+    ERR_409_INVITATION_REQUIRES_PHONE_SIGN_IN: (
+        "This invitation was sent to a phone number — sign in with that number to accept it"
+    ),
+    ERR_404_JOIN_CODE_NOT_FOUND: "No workspace has this join code",
+    ERR_404_JOIN_REQUEST_NOT_FOUND: "Join request not found",
+    ERR_409_JOIN_REQUEST_PENDING: "You already have a join request waiting for a decision here",
+    ERR_409_JOIN_REQUEST_NOT_PENDING: "This join request has already been decided or withdrawn",
     ERR_503_PROFILES_NOT_CONFIGURED: (
         "This deployment has no profiles service configured, so a display "
         "name cannot be written here"
@@ -312,6 +331,13 @@ WORKSPACES_REMEDIATION = {
     ERR_403_ROLE_EXCEEDS_INVITER_RANK: "fix_input",
     ERR_503_PROFILES_UNAVAILABLE: "wait_and_retry",
     ERR_503_PROFILES_NOT_CONFIGURED: "contact_support",
+    ERR_400_INVALID_INVITATION_PHONE: "fix_input",
+    ERR_400_PAYLOAD_TOO_LARGE: "fix_input",
+    ERR_409_INVITATION_REQUIRES_PHONE_SIGN_IN: "reauthenticate",
+    ERR_404_JOIN_CODE_NOT_FOUND: "fix_input",
+    ERR_404_JOIN_REQUEST_NOT_FOUND: "fix_input",
+    ERR_409_JOIN_REQUEST_PENDING: "fix_input",
+    ERR_409_JOIN_REQUEST_NOT_PENDING: "fix_input",
     ERR_400_DISPLAY_NAME_TOO_SHORT: "fix_input",
     ERR_400_DISPLAY_NAME_FORBIDDEN_CHARS: "fix_input",
     ERR_400_DISPLAY_NAME_EMOJI: "fix_input",

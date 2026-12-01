@@ -169,6 +169,8 @@ class TestWorkspaceErasure:
         ).exists()
         assert counts == {
             "memberships": 2,
+            "join_requests": 0,
+            "member_removals": 0,
             "invitations": 1,
             "mfa_enforcements": 1,
             "provision_operations": 1,
@@ -247,6 +249,8 @@ class TestTheReceipt:
         assert len(receipts) == 2
         assert receipts[1].payload["counts"] == {
             "memberships": 0,
+            "join_requests": 0,
+            "member_removals": 0,
             "invitations": 0,
             "mfa_enforcements": 0,
             "provision_operations": 0,

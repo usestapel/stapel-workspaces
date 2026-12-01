@@ -1,6 +1,6 @@
 # Errors — English
 
-`75` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
+`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
 
 | Code | Status | Params | Remediation | Text |
 |---|---|---|---|---|
@@ -25,12 +25,14 @@
 | `error.400.field.required` | 400 | `field` | `fix_input` | {field} is required |
 | `error.400.field.unique` | 400 | `field` | `fix_input` | {field} must be unique |
 | `error.400.invalid_ad_id` | 400 | — | `fix_input` | Invalid advertisement ID |
+| `error.400.invalid_invitation_phone` | 400 | — | `fix_input` | Not a valid international phone number |
 | `error.400.invalid_provision_username` | 400 | — | `fix_input` | Invalid username for a provisioned account |
 | `error.400.invalid_role` | 400 | — | `fix_input` | Invalid role |
 | `error.400.invitation_already_used` | 400 | — | `fix_input` | Invitation has already been used |
 | `error.400.invitation_declined` | 400 | — | `contact_support` | Invitation has been declined |
 | `error.400.invitation_expired` | 400 | — | `contact_support` | Invitation has expired |
 | `error.400.invitation_revoked` | 400 | — | `contact_support` | Invitation has been revoked |
+| `error.400.payload_too_large` | 400 | `limit` | `fix_input` | The attached data is too large (limit {limit} bytes) |
 | `error.400.too_many_ids` | 400 | `requested`, `limit` | `fix_input` | Too many ids: {requested} requested, at most {limit} per batch request |
 | `error.400.validation_error` | 400 | — | `fix_input` | Validation error |
 | `error.400.verification_failed` | 400 | — | `verify` | Verification failed |
@@ -52,6 +54,8 @@
 | `error.403.workspace_creation_closed` | 403 | — | `contact_support` | This instance does not allow you to create workspaces |
 | `error.404.ad_not_found` | 404 | — | `retry` | Listing not found |
 | `error.404.invitation_not_found` | 404 | — | `fix_input` | Invitation not found |
+| `error.404.join_code_not_found` | 404 | — | `fix_input` | No workspace has this join code |
+| `error.404.join_request_not_found` | 404 | — | `fix_input` | Join request not found |
 | `error.404.member_not_found` | 404 | — | `fix_input` | Member not found in this workspace |
 | `error.404.not_found` | 404 | — | `retry` | Requested resource not found |
 | `error.404.verification_challenge_not_found` | 404 | — | `verify` | Verification challenge not found or expired |
@@ -61,6 +65,9 @@
 | `error.408.request_timeout` | 408 | — | `retry` | Request timeout |
 | `error.409.conflict` | 409 | — | `fix_input` | Resource already exists |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | An account with this email already exists — log in instead |
+| `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | This invitation was sent to a phone number — sign in with that number to accept it |
+| `error.409.join_request_not_pending` | 409 | — | `fix_input` | This join request has already been decided or withdrawn |
+| `error.409.join_request_pending` | 409 | — | `fix_input` | You already have a join request waiting for a decision here |
 | `error.409.workspace_is_instance_default` | 409 | — | `fix_input` | This is the instance's default workspace and cannot be deleted; point the instance at another workspace first |
 | `error.409.workspace_is_personal` | 409 | — | `fix_input` | A personal workspace cannot be deleted on this instance — it is recreated the next time you sign in |
 | `error.410.gone` | 410 | — | `retry` | Resource has been permanently removed |

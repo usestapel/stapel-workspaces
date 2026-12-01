@@ -33,6 +33,10 @@ BUILTIN_ROLES: dict[str, dict] = {
         "members.role.change", "members.provision",
         "members.password.reset",
         "workspace.security.manage",
+        # 0.41: deciding self-service join requests and managing the join
+        # code that lets accounts file them.
+        "members.requests.decide",
+        "members.join_code.manage",
     ]},
     "member": {"rank": 200, "capabilities": ["workspace.view", "members.view"]},
     "viewer": {"rank": 100, "capabilities": ["workspace.view", "members.view"]},

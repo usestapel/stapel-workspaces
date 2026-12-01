@@ -68,13 +68,17 @@ def delete_account_rows(user_id) -> dict[str, int]:
     not a side effect of its owner leaving.
     """
     from .models import (
+        JoinRequest,
         Workspace,
         WorkspaceInvitation,
         WorkspaceMember,
+        WorkspaceMemberRemoval,
         WorkspaceProvisionOperation,
     )
 
     memberships, _ = WorkspaceMember.objects.filter(user_id=user_id).delete()
+    join_requests, _ = JoinRequest.objects.filter(user_id=user_id).delete()
+    removals, _ = WorkspaceMemberRemoval.objects.filter(user_id=user_id).delete()
 
     # Every invitation this user sent that never became a membership —
     # declined, revoked and expired ones included (never_accepted(), not
@@ -97,6 +101,8 @@ def delete_account_rows(user_id) -> dict[str, int]:
 
     return {
         "memberships": int(memberships),
+        "join_requests": int(join_requests),
+        "member_removals": int(removals),
         "invitations_sent": int(invitations),
         "provision_operations_anonymized": int(provisions),
         "workspaces_soft_deleted": int(workspaces),
@@ -107,12 +113,20 @@ def delete_account_rows(user_id) -> dict[str, int]:
 def anonymize_account_rows(user_id) -> dict[str, int]:
     """Keep the records, drop the person: accepted invitations lose their
     ``invited_by`` link and stay as workspace history."""
-    from .models import WorkspaceInvitation
+    from .models import JoinRequest, WorkspaceInvitation, WorkspaceMemberRemoval
 
     anonymized = WorkspaceInvitation.objects.filter(
         invited_by_id=user_id,
     ).accepted().update(invited_by=None)
-    return {"invitations_anonymized": int(anonymized)}
+    decisions = JoinRequest.objects.filter(decided_by_id=user_id).update(decided_by=None)
+    removals = WorkspaceMemberRemoval.objects.filter(removed_by_id=user_id).update(
+        removed_by=None
+    )
+    return {
+        "invitations_anonymized": int(anonymized),
+        "join_request_decisions_anonymized": int(decisions),
+        "member_removals_anonymized": int(removals),
+    }
 
 
 @transaction.atomic
@@ -144,14 +158,20 @@ def erase_workspace(workspace_id) -> dict[str, int]:
     erase.
     """
     from .models import (
+        JoinRequest,
         Workspace,
         WorkspaceInvitation,
         WorkspaceMember,
+        WorkspaceMemberRemoval,
         WorkspaceMFAEnforcement,
         WorkspaceProvisionOperation,
     )
 
     memberships, _ = WorkspaceMember.objects.filter(
+        workspace_id=workspace_id,
+    ).delete()
+    join_requests, _ = JoinRequest.objects.filter(workspace_id=workspace_id).delete()
+    removals, _ = WorkspaceMemberRemoval.objects.filter(
         workspace_id=workspace_id,
     ).delete()
     invitations, _ = WorkspaceInvitation.objects.filter(
@@ -167,6 +187,8 @@ def erase_workspace(workspace_id) -> dict[str, int]:
 
     return {
         "memberships": int(memberships),
+        "join_requests": int(join_requests),
+        "member_removals": int(removals),
         "invitations": int(invitations),
         "mfa_enforcements": int(enforcements),
         "provision_operations": int(provisions),

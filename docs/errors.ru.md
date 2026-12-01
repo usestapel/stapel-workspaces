@@ -1,6 +1,6 @@
 # Errors — Русский
 
-`75` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
+`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
 
 | Код | Статус | Параметры | Действие | Текст |
 |---|---|---|---|---|
@@ -25,12 +25,14 @@
 | `error.400.field.required` | 400 | `field` | `fix_input` | Поле «{field}» обязательно |
 | `error.400.field.unique` | 400 | `field` | `fix_input` | Значение поля «{field}» должно быть уникальным |
 | `error.400.invalid_ad_id` | 400 | — | `fix_input` | Недопустимый идентификатор объявления |
+| `error.400.invalid_invitation_phone` | 400 | — | `fix_input` | Это не международный номер телефона |
 | `error.400.invalid_provision_username` | 400 | — | `fix_input` | Недопустимое имя пользователя для создаваемого аккаунта |
 | `error.400.invalid_role` | 400 | — | `fix_input` | Недопустимая роль |
 | `error.400.invitation_already_used` | 400 | — | `fix_input` | Приглашение уже было использовано |
 | `error.400.invitation_declined` | 400 | — | `contact_support` | Приглашение было отклонено |
 | `error.400.invitation_expired` | 400 | — | `contact_support` | Срок действия приглашения истёк |
 | `error.400.invitation_revoked` | 400 | — | `contact_support` | Приглашение было отозвано |
+| `error.400.payload_too_large` | 400 | `limit` | `fix_input` | Прикреплённые данные слишком велики (лимит {limit} байт) |
 | `error.400.too_many_ids` | 400 | `requested`, `limit` | `fix_input` | Слишком много идентификаторов: запрошено {requested}, максимум {limit} за один запрос |
 | `error.400.validation_error` | 400 | — | `fix_input` | Ошибка валидации |
 | `error.400.verification_failed` | 400 | — | `verify` | Проверка не пройдена |
@@ -52,6 +54,8 @@
 | `error.403.workspace_creation_closed` | 403 | — | `contact_support` | На этом сервере вам недоступно создание рабочих пространств |
 | `error.404.ad_not_found` | 404 | — | `retry` | Объявление не найдено |
 | `error.404.invitation_not_found` | 404 | — | `fix_input` | Приглашение не найдено |
+| `error.404.join_code_not_found` | 404 | — | `fix_input` | Нет рабочего пространства с таким кодом |
+| `error.404.join_request_not_found` | 404 | — | `fix_input` | Заявка на вступление не найдена |
 | `error.404.member_not_found` | 404 | — | `fix_input` | Участник не найден в этом рабочем пространстве |
 | `error.404.not_found` | 404 | — | `retry` | Запрошенный ресурс не найден |
 | `error.404.verification_challenge_not_found` | 404 | — | `verify` | Запрос на подтверждение не найден или истёк |
@@ -61,6 +65,9 @@
 | `error.408.request_timeout` | 408 | — | `retry` | Время ожидания запроса истекло |
 | `error.409.conflict` | 409 | — | `fix_input` | Ресурс уже существует |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | Аккаунт с этим email уже существует — войдите в него |
+| `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | Это приглашение отправлено на номер телефона — войдите с этим номером, чтобы принять его |
+| `error.409.join_request_not_pending` | 409 | — | `fix_input` | По этой заявке уже принято решение, или она отозвана |
+| `error.409.join_request_pending` | 409 | — | `fix_input` | У вас уже есть заявка на вступление, ожидающая решения |
 | `error.409.workspace_is_instance_default` | 409 | — | `fix_input` | Это рабочее пространство по умолчанию для сервера, его нельзя удалить — сначала укажите другое |
 | `error.409.workspace_is_personal` | 409 | — | `fix_input` | Личное рабочее пространство нельзя удалить на этом сервере — оно создаётся заново при следующем входе |
 | `error.410.gone` | 410 | — | `retry` | Ресурс был безвозвратно удалён |

@@ -17,6 +17,10 @@ EVENT_WORKSPACE_MEMBER_UNSUSPENDED = "workspace.member_unsuspended"
 EVENT_WORKSPACE_INVITATION_REVOKED = "workspace.invitation_revoked"
 EVENT_WORKSPACE_MEMBER_PASSWORD_RESET = "workspace.member_password_reset"
 EVENT_WORKSPACE_DELETED = "workspace.deleted"
+EVENT_WORKSPACE_JOIN_REQUEST_SUBMITTED = "workspace.join_request_submitted"
+EVENT_WORKSPACE_JOIN_REQUEST_APPROVED = "workspace.join_request_approved"
+EVENT_WORKSPACE_JOIN_REQUEST_DECLINED = "workspace.join_request_declined"
+EVENT_WORKSPACE_JOIN_REQUEST_CANCELLED = "workspace.join_request_cancelled"
 
 
 @dataclass
@@ -222,6 +226,65 @@ class WorkspaceDeletedPayload:
     member_count: int
 
 
+@dataclass
+class WorkspaceJoinRequestPayload:
+    """Payload for ``workspace.join_request_submitted`` / ``_cancelled`` (0.41).
+
+    Ids only: neither the host payload nor a decline reason travels — the
+    event fans out to every subscriber, and a subscriber that needs them
+    reads the request by id.
+
+    Fields:
+        workspace_id: UUID of the workspace.
+        join_request_id: UUID of the request.
+        user_id: UUID of the requester.
+    """
+
+    workspace_id: str
+    join_request_id: str
+    user_id: str
+
+
+@dataclass
+class WorkspaceJoinRequestDeclinedPayload:
+    """Payload for ``workspace.join_request_declined`` (0.41).
+
+    Fields:
+        workspace_id: UUID of the workspace.
+        join_request_id: UUID of the request.
+        user_id: UUID of the requester.
+        decided_by: UUID of the admin who declined.
+    """
+
+    workspace_id: str
+    join_request_id: str
+    user_id: str
+    decided_by: str
+
+
+@dataclass
+class WorkspaceJoinRequestApprovedPayload:
+    """Payload for ``workspace.join_request_approved`` (0.41).
+
+    Fields:
+        workspace_id: UUID of the workspace.
+        join_request_id: UUID of the request.
+        user_id: UUID of the requester, now a member.
+        role: Role of the membership.
+        decided_by: UUID of the admin who approved.
+        member_created: False when the requester already held the
+            membership (nothing joined; ``workspace.member_joined`` is not
+            emitted then).
+    """
+
+    workspace_id: str
+    join_request_id: str
+    user_id: str
+    role: str
+    decided_by: str
+    member_created: bool
+
+
 EVENT_REGISTRY = {
     EVENT_WORKSPACE_PERSONAL_CREATED: WorkspacePersonalCreatedPayload,
     EVENT_WORKSPACE_DELETED: WorkspaceDeletedPayload,
@@ -232,4 +295,8 @@ EVENT_REGISTRY = {
     EVENT_WORKSPACE_MEMBER_UNSUSPENDED: WorkspaceMemberUnsuspendedPayload,
     EVENT_WORKSPACE_INVITATION_REVOKED: WorkspaceInvitationRevokedPayload,
     EVENT_WORKSPACE_MEMBER_PASSWORD_RESET: WorkspaceMemberPasswordResetPayload,
+    EVENT_WORKSPACE_JOIN_REQUEST_SUBMITTED: WorkspaceJoinRequestPayload,
+    EVENT_WORKSPACE_JOIN_REQUEST_APPROVED: WorkspaceJoinRequestApprovedPayload,
+    EVENT_WORKSPACE_JOIN_REQUEST_DECLINED: WorkspaceJoinRequestDeclinedPayload,
+    EVENT_WORKSPACE_JOIN_REQUEST_CANCELLED: WorkspaceJoinRequestPayload,
 }

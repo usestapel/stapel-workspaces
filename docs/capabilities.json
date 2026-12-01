@@ -1,6 +1,6 @@
 {
   "module": "stapel-workspaces",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "provides": "Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.",
   "axes": [
     {
@@ -44,6 +44,11 @@
       "name": "capability_levels",
       "kind": "merge_registry",
       "summary": "Raise individual capabilities to the high step-up level via STAPEL_WORKSPACES[\"CAPABILITY_LEVELS\"] (merged over the builtin members.provision / workspace.security.manage); enforcement arrives with the provisioning wave."
+    },
+    {
+      "name": "membership_entry_hooks",
+      "kind": "settings_hook",
+      "summary": "STAPEL_WORKSPACES INVITATION_ACCEPT_HOOK / JOIN_REQUEST_APPROVE_HOOK run inside the membership transaction with the opaque payload; JOIN_REQUEST_VALIDATOR cleans a request's payload. Refuse with hooks.HookRefused."
     }
   ],
   "surface": [
@@ -192,16 +197,34 @@
       "intent": "Resolve a pending invitation into a membership — entitlement check, first-login policies, emits together."
     },
     {
+      "name": "access_states",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.access_states",
+      "intent": "A user's standing per workspace (member/suspended/invited/pending/revoked) — what a client routes on instead of guessing from the workspace list."
+    },
+    {
       "name": "apply_first_login_policies",
       "kind": "gate_function",
       "path": "stapel_workspaces.services.apply_first_login_policies",
       "intent": "Demand an org's first-login steps of an account, failing closed."
     },
     {
+      "name": "approve_join_request",
+      "kind": "gate_function",
+      "path": "stapel_workspaces.services.approve_join_request",
+      "intent": "Approve atomically: membership + JOIN_REQUEST_APPROVE_HOOK + decision, or nothing."
+    },
+    {
       "name": "can_create_workspace",
       "kind": "predicate",
       "path": "stapel_workspaces.services.can_create_workspace",
       "intent": "May this account found a workspace on this instance (WORKSPACE_CREATE_POLICY) — ask before drawing a '+ New space' control, so the button and the door agree."
+    },
+    {
+      "name": "cancel_join_request",
+      "kind": "gate_function",
+      "path": "stapel_workspaces.services.cancel_join_request",
+      "intent": "The requester withdraws a pending join request."
     },
     {
       "name": "change_member_role",
@@ -234,6 +257,12 @@
       "intent": "The invitee's terminal \"no\" (≠ revoke), same row-lock as accept."
     },
     {
+      "name": "decline_join_request",
+      "kind": "gate_function",
+      "path": "stapel_workspaces.services.decline_join_request",
+      "intent": "Decline a pending join request with a reason."
+    },
+    {
       "name": "delete_workspace",
       "kind": "factory",
       "path": "stapel_workspaces.services.delete_workspace",
@@ -244,6 +273,12 @@
       "kind": "predicate",
       "path": "stapel_workspaces.services.deletion_block_reason",
       "intent": "Why this workspace cannot be deleted, as an error code, or '' — ask before drawing a delete control so the button and the endpoint's refusal are one verdict, not two."
+    },
+    {
+      "name": "disable_join_code",
+      "kind": "gate_function",
+      "path": "stapel_workspaces.services.disable_join_code",
+      "intent": "Turn joining by code off."
     },
     {
       "name": "enforce_require_mfa",
@@ -262,6 +297,18 @@
       "kind": "factory",
       "path": "stapel_workspaces.services.instance_owner_ids",
       "intent": "User ids that own the instance — the OWNERs of DEFAULT_WORKSPACE_ID; empty when the deployment never declared one."
+    },
+    {
+      "name": "invitation_addressed_to",
+      "kind": "predicate",
+      "path": "stapel_workspaces.services.invitation_addressed_to",
+      "intent": "Whether an invitation names this user (email, or verified phone) — the personal-invitation rule; never compare addresses by hand."
+    },
+    {
+      "name": "invitations_addressed_to",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.invitations_addressed_to",
+      "intent": "Live invitations naming a user by email or verified phone."
     },
     {
       "name": "invite_members",
@@ -396,6 +443,12 @@
       "intent": "Withdraw a live invitation under the same compare-and-set lock as accept/decline, recording WHO withdrew it (revoked_by)."
     },
     {
+      "name": "rotate_join_code",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.rotate_join_code",
+      "intent": "Mint a new join code (turns joining by code on; the old one dies)."
+    },
+    {
       "name": "security_settings_for",
       "kind": "factory",
       "path": "stapel_workspaces.services.security_settings_for",
@@ -412,6 +465,12 @@
       "kind": "factory",
       "path": "stapel_workspaces.services.set_profile_display_name",
       "intent": "Write a user's CANONICAL display name through profiles.set_display_name — the named comm write stapel-profiles publishes, which owns the canon, the swappable model, get-or-create and the profile.changed emission. Returns None on success or the error key to answer with (profiles' own 400 key, error.503.profiles_not_configured when nothing is wired, error.503.profiles_unavailable when the call failed). Topology-independent; WorkspaceMember.display_name_hint is only a pre-profile placeholder, not this."
+    },
+    {
+      "name": "submit_join_request",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.submit_join_request",
+      "intent": "File a join request through the host validator; idempotent for a retried submit."
     },
     {
       "name": "suspend_member",
@@ -442,9 +501,15 @@
       "kind": "gate_function",
       "path": "stapel_workspaces.services.verify_member_mfa",
       "intent": "Ask auth about one member's second factor and store the answer — returns None when auth could not be reached, which never counts as compliant."
+    },
+    {
+      "name": "workspace_by_join_code",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.workspace_by_join_code",
+      "intent": "Resolve a typed join code to its live workspace (None when unknown or disabled)."
     }
   ],
-  "operations_total": 27,
+  "operations_total": 41,
   "requires": [
     {
       "module": "stapel-core",

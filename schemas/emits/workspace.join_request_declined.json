@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspace.join_request_declined",
+  "description": "A workspace admin declined a join request. The reason stays on the request row; it does not travel on the bus.",
+  "type": "object",
+  "required": [
+    "workspace_id",
+    "join_request_id",
+    "user_id",
+    "decided_by"
+  ],
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "join_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "decided_by": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "additionalProperties": false
+}

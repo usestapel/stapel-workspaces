@@ -533,6 +533,8 @@ class TestMemberLifecycleEmits:
                 "members.role.change", "members.provision",
                 "members.password.reset",
                 "workspace.security.manage",
+                "members.requests.decide",
+                "members.join_code.manage",
             ],
         }
         _validate(payload, "workspace.member_role_changed")

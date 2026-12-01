@@ -258,6 +258,39 @@ DEFAULTS = {
     # redelivery dedupe. Longer than any outbox/broker redelivery window;
     # `reconcile_storage_usage` prunes older receipts.
     "STORAGE_DELTA_RECEIPT_DAYS": 30,
+    # ── Membership entry: phone invitations, join codes, join requests ─
+    # Host seam run INSIDE the transaction that accepts an invitation,
+    # after the membership row exists: callable(*, invitation, member,
+    # user, created) -> None. `invitation.payload` is the opaque data the
+    # inviter attached; `created` is False when the account was already a
+    # member. Raise `stapel_workspaces.hooks.HookRefused(error_key, ...)` to
+    # refuse with that error, anything else to fail: either way the
+    # acceptance and the membership roll back with it. None = no hook.
+    "INVITATION_ACCEPT_HOOK": None,
+    # Host seam run on submit, before the request row is written:
+    # callable(*, workspace, user, payload) -> dict | None. Returns the
+    # payload to store (None keeps it as sent); raises HookRefused to
+    # answer the requester with the host's own error key. None = any JSON
+    # object within PAYLOAD_MAX_BYTES is stored as sent.
+    "JOIN_REQUEST_VALIDATOR": None,
+    # Host seam run INSIDE the approval transaction, after the membership
+    # row exists: callable(*, join_request, member, actor, created) -> None.
+    # Same refusal/rollback contract as INVITATION_ACCEPT_HOOK.
+    "JOIN_REQUEST_APPROVE_HOOK": None,
+    # Ceiling for the serialized size of an invitation or join request
+    # payload. The payload is opaque here, so the only thing this module
+    # can bound is how much of it a caller may make it store.
+    "PAYLOAD_MAX_BYTES": 4096,
+    # Length of a minted join code (letters and digits without the
+    # look-alikes 0/O/1/I/L). 8 characters of a 31-symbol alphabet is
+    # ~8.5e11 codes; the lookup is throttled below on top of that.
+    "JOIN_CODE_LENGTH": 8,
+    # DRF throttle rate (per account) for the join-code lookup and the
+    # join-request submit — the enumeration backstop for a code a person
+    # types by hand. None disables throttling.
+    "JOIN_CODE_THROTTLE": "10/min",
+    # Role a join request is approved with when the approver names none.
+    "JOIN_REQUEST_DEFAULT_ROLE": "member",
 }
 
 #: The three answers `WORKSPACE_CREATE_POLICY` may take, plus "" for derived.
@@ -271,7 +304,12 @@ CREATE_POLICIES = frozenset(
 workspaces_settings = AppSettings(
     "STAPEL_WORKSPACES",
     defaults=DEFAULTS,
-    import_strings=("AUDIT_SINK",),
+    import_strings=(
+        "AUDIT_SINK",
+        "INVITATION_ACCEPT_HOOK",
+        "JOIN_REQUEST_VALIDATOR",
+        "JOIN_REQUEST_APPROVE_HOOK",
+    ),
     # The sink decides what code runs on every membership transition — a
     # stray same-named env var must never swap it silently (the gateway
     # applies the same rule to its AUDIT_SINK).
@@ -280,7 +318,15 @@ workspaces_settings = AppSettings(
     # plan, its name is generic enough to collide in a shared pod, and it
     # can only ever be flipped ON by a stray value. "This instance sells
     # nothing" is a deployment declaration, so it is stated in settings.
-    no_env=("AUDIT_SINK", "ALLOW_UNBILLED"),
+    # The three membership-entry hooks are code that runs inside membership
+    # transactions: settings only, same as AUDIT_SINK.
+    no_env=(
+        "AUDIT_SINK",
+        "ALLOW_UNBILLED",
+        "INVITATION_ACCEPT_HOOK",
+        "JOIN_REQUEST_VALIDATOR",
+        "JOIN_REQUEST_APPROVE_HOOK",
+    ),
 )
 
 #: Values an environment variable may spell "yes" with. AppSettings resolves
@@ -398,7 +444,29 @@ def workspace_create_policy() -> str:
     return raw
 
 
+def _positive_int(value, fallback: int) -> int:
+    if isinstance(value, bool) or value is None:
+        return fallback
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return fallback
+    return number if number > 0 else fallback
+
+
+def payload_max_bytes() -> int:
+    """``PAYLOAD_MAX_BYTES`` as a positive int (4096 when unusable)."""
+    return _positive_int(workspaces_settings.PAYLOAD_MAX_BYTES, 4096)
+
+
+def join_code_length() -> int:
+    """``JOIN_CODE_LENGTH`` clamped to 6..32 (8 when unusable)."""
+    return min(32, max(6, _positive_int(workspaces_settings.JOIN_CODE_LENGTH, 8)))
+
+
 __all__ = [
+    "payload_max_bytes",
+    "join_code_length",
     "workspaces_settings",
     "email_initial_password",
     "login_grant_ttl_seconds",

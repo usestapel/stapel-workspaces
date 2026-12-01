@@ -34,7 +34,9 @@ PYTHON ?= python3
 # the workspace lock and the two serialized membership writes, the MFA
 # enforcement record with its verification and retry seams, and the
 # provisioning saga with its reconciliation — mechanisms whose whole value
-# is that a reader knows when to reach for them.
+# is that a reader knows when to reach for them; 7000 -> 8000 for the
+# membership-entry surface (0.41: join codes, join requests, access state,
+# the invitation-anchor predicates).
 # contract-check below enforces the same ceiling; it does not disable the
 # check.
 #
@@ -46,7 +48,7 @@ PYTHON ?= python3
 contract:
 	$(PYTHON) -m stapel_workspaces._codegen --out docs
 	$(PYTHON) -m stapel_workspaces._capabilities --out docs
-	$(PYTHON) -m stapel_tools.llms_txt . --out docs --budget 7000
+	$(PYTHON) -m stapel_tools.llms_txt . --out docs --budget 8000
 	$(PYTHON) -m stapel_tools.readme .
 
 # Drift gate: regenerate into a temp dir and diff against the committed docs/*.json
@@ -55,7 +57,7 @@ contract-check:
 	@tmp=$$(mktemp -d); \
 	$(PYTHON) -m stapel_workspaces._codegen --out "$$tmp" || { rm -rf "$$tmp"; exit 1; }; \
 	$(PYTHON) -m stapel_workspaces._capabilities --out "$$tmp" || { rm -rf "$$tmp"; exit 1; }; \
-	$(PYTHON) -m stapel_tools.llms_txt . --out "$$tmp" --budget 7000 || { rm -rf "$$tmp"; exit 1; }; \
+	$(PYTHON) -m stapel_tools.llms_txt . --out "$$tmp" --budget 8000 || { rm -rf "$$tmp"; exit 1; }; \
 	rc=0; \
 	for f in schema.json schema.v2.json flows.json errors.json capabilities.json llms.txt; do \
 		if ! diff -q "docs/$$f" "$$tmp/$$f" >/dev/null 2>&1; then \

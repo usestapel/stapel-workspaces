@@ -437,7 +437,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Case-insensitive substring filter on the invited email address."
+            "description": "Case-insensitive substring filter on the invited email address or phone number."
           },
           {
             "in": "query",
@@ -495,7 +495,12 @@
                           "invited_by_id": "0192a...",
                           "display_name": "Ada Lovelace",
                           "revoked_by_id": "0192a...",
-                          "last_sent_at": "2026-07-24T10:00:00Z"
+                          "last_sent_at": "2026-07-24T10:00:00Z",
+                          "anchor": "phone",
+                          "phone": "+79991234567",
+                          "payload": {
+                            "unit": "14"
+                          }
                         }
                       ],
                       "next_anchor": null,
@@ -640,7 +645,12 @@
                       "invited_by_id": "0192a...",
                       "display_name": "Ada Lovelace",
                       "revoked_by_id": "0192a...",
-                      "last_sent_at": "2026-07-24T10:00:00Z"
+                      "last_sent_at": "2026-07-24T10:00:00Z",
+                      "anchor": "phone",
+                      "phone": "+79991234567",
+                      "payload": {
+                        "unit": "14"
+                      }
                     }
                   }
                 }
@@ -706,7 +716,412 @@
                       "invited_by_id": "0192a...",
                       "display_name": "Ada Lovelace",
                       "revoked_by_id": "0192a...",
-                      "last_sent_at": "2026-07-24T10:00:00Z"
+                      "last_sent_at": "2026-07-24T10:00:00Z",
+                      "anchor": "phone",
+                      "phone": "+79991234567",
+                      "payload": {
+                        "unit": "14"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/{workspace_id}/join-code": {
+      "get": {
+        "operationId": "workspaces_api_v1_join_code_retrieve",
+        "description": "The workspace's join code: read it, or turn joining by code off.\n\nGated on ``members.join_code.manage``. ``POST .../join-code/rotate``\nmints a new one (and turns joining by code on).\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCodeResponse"
+                },
+                "examples": {
+                  "JoinCodeResponse": {
+                    "value": {
+                      "join_code": "K7M2QX9P"
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
+      "delete": {
+        "operationId": "workspaces_api_v1_join_code_destroy",
+        "description": "The workspace's join code: read it, or turn joining by code off.\n\nGated on ``members.join_code.manage``. ``POST .../join-code/rotate``\nmints a new one (and turns joining by code on).\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No response body"
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/{workspace_id}/join-code/rotate": {
+      "post": {
+        "operationId": "workspaces_api_v1_join_code_rotate_create",
+        "description": "Mint a new join code; the previous one stops working at once.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCodeResponse"
+                },
+                "examples": {
+                  "JoinCodeResponse": {
+                    "value": {
+                      "join_code": "K7M2QX9P"
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/{workspace_id}/join-requests": {
+      "get": {
+        "operationId": "workspaces_api_v1_join_requests_list",
+        "description": "The workspace's join requests, for whoever decides them.\n\nGated on ``members.requests.decide``. ``?status=`` defaults to\n``pending``. Each row carries the requester's name (stapel-profiles)\nand the host payload as filed.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "name": "anchor",
+            "required": false,
+            "in": "query",
+            "description": "Anchor value to paginate from (exclusive)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "description": "Pagination direction",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "next",
+                "prev",
+                "center"
+              ],
+              "default": "next"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Number of items (default 100, max 500)",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "approved",
+                "cancelled",
+                "declined",
+                "pending"
+              ]
+            },
+            "description": "Which requests to return; `pending` by default."
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedJoinRequestResponseList"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                          "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                          "workspace_name": "Acme Engineering",
+                          "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                          "status": "pending",
+                          "payload": {
+                            "unit": "14"
+                          },
+                          "created_at": "2026-07-24T10:00:00Z",
+                          "display_name": "Ada Lovelace",
+                          "role": "member",
+                          "reason": "",
+                          "decided_by_id": null,
+                          "decided_at": null
+                        }
+                      ],
+                      "next_anchor": null,
+                      "prev_anchor": null,
+                      "has_next": false,
+                      "has_prev": false,
+                      "count": 1
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/{workspace_id}/join-requests/{join_request_id}/approve": {
+      "post": {
+        "operationId": "workspaces_api_v1_join_requests_approve_create",
+        "description": "Approve: membership + host hook + decision in one transaction.\n\n``role`` defaults to ``JOIN_REQUEST_DEFAULT_ROLE`` and is held to the\napprover's rank like an invitation's. A request already decided answers\n409 ``join_request_not_pending`` — approving twice joins nobody twice.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "join_request_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestApproveRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestApproveRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestApproveRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/{workspace_id}/join-requests/{join_request_id}/decline": {
+      "post": {
+        "operationId": "workspaces_api_v1_join_requests_decline_create",
+        "description": "Decline with an optional reason the requester will see.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "join_request_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestDeclineRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestDeclineRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestDeclineRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
                     }
                   }
                 }
@@ -1129,8 +1544,7 @@
                 "$ref": "#/components/schemas/MemberInviteRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "security": [
           {
@@ -1399,7 +1813,12 @@
                       "email_masked": "m***@e***.com",
                       "status": "pending",
                       "email_registered": false,
-                      "expires_at": "2026-07-31T10:00:00Z"
+                      "expires_at": "2026-07-31T10:00:00Z",
+                      "anchor": "phone",
+                      "phone_masked": "+7*******67",
+                      "payload": {
+                        "unit": "14"
+                      }
                     }
                   }
                 }
@@ -1542,6 +1961,457 @@
         }
       }
     },
+    "/workspaces/api/v1/join-codes/{code}": {
+      "get": {
+        "operationId": "workspaces_api_v1_join_codes_retrieve",
+        "description": "What a join code leads to: the workspace's id and name, nothing else.\n\nNo members, no settings, no owner: the code is something people pass\naround, so its answer is what a stranger may know. Throttled per\naccount (``JOIN_CODE_THROTTLE``); an unknown code and a disabled one\nare the same 404. Signed-in accounts only — a guest session cannot file\nthe request this lookup leads to.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCodeLookupResponse"
+                },
+                "examples": {
+                  "JoinCodeLookupResponse": {
+                    "value": {
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "access": "guest"
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/join-requests": {
+      "post": {
+        "operationId": "workspaces_api_v1_join_requests_create",
+        "description": "File a join request with a workspace's join code.\n\n201 with the new request; 200 with the existing one when the same\nrequest is already pending (a retried submit); 409\n``join_request_pending`` when a different one is; 400\n``already_workspace_member`` for a member. The host validator's refusal\nanswers with the host's own error key.\n\n**Permissions:** `IsAuthenticated`",
+        "tags": [
+          "Join requests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestCreateRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestCreateRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequestCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/access": {
+      "get": {
+        "operationId": "workspaces_api_v1_me_access_retrieve",
+        "description": "The caller's standing per workspace — what a client routes on.\n\n``member`` / ``suspended`` / ``invited`` / ``pending`` / ``revoked``,\none entry per workspace the caller has any standing in; with\n``?workspace_id=`` exactly one entry (``guest`` when there is none).\nRead live from the database on every call, so a removal shows on the\nnext request. Open to guest sessions: their answer is ``is_guest``.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Narrow the answer to one workspace (UUID)."
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessResponse"
+                },
+                "examples": {
+                  "AccessResponse": {
+                    "value": {
+                      "is_guest": true
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/invitations": {
+      "get": {
+        "operationId": "workspaces_api_v1_me_invitations_list",
+        "description": "Live invitations that name the caller — by email, or by VERIFIED phone.\n\nWhat lets an app that was opened without the invitation link still\nshow \"you are invited\": signing in proves the address the link would\nhave proved.\n\n**Permissions:** `IsAuthenticated`",
+        "tags": [
+          "Members"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyInvitationResponse"
+                  }
+                },
+                "examples": {
+                  "MyInvitationResponse": {
+                    "value": [
+                      {
+                        "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                        "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                        "workspace_name": "Acme Engineering",
+                        "role": "member",
+                        "anchor": "phone",
+                        "expires_at": "2026-07-31T10:00:00Z",
+                        "payload": {
+                          "unit": "14"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/invitations/{invitation_id}/accept": {
+      "post": {
+        "operationId": "workspaces_api_v1_me_invitations_accept_create",
+        "description": "Accept an invitation that names the caller, by its id.\n\nThe same acceptance as ``POST invitations/accept`` with the token; the\nproof is the caller's own verified address instead of the link. An id\nthat does not name the caller is the same 404 as an unknown one.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Members"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                },
+                "examples": {
+                  "MemberResponse": {
+                    "value": {
+                      "id": "0192f1a4-8d2e-7c1b-a3f5-6b7c8d9e0f1a",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "user_id": "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                      "email": "alice@example.com",
+                      "role": "admin",
+                      "invited_at": "2026-05-20T10:00:00Z",
+                      "accepted_at": "2026-05-21T09:15:00Z",
+                      "last_accessed_at": "2026-05-22T08:00:00Z",
+                      "provisioned": false,
+                      "suspended_at": null,
+                      "display_name": "Ada Lovelace",
+                      "mfa_compliant": true,
+                      "is_self": false
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/join-requests": {
+      "get": {
+        "operationId": "workspaces_api_v1_me_join_requests_list",
+        "description": "The caller's own join requests, newest first, every status.\n\n**Permissions:** `IsAuthenticated`",
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JoinRequestResponse"
+                  }
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": [
+                      {
+                        "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                        "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                        "workspace_name": "Acme Engineering",
+                        "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                        "status": "pending",
+                        "payload": {
+                          "unit": "14"
+                        },
+                        "created_at": "2026-07-24T10:00:00Z",
+                        "display_name": "Ada Lovelace",
+                        "role": "member",
+                        "reason": "",
+                        "decided_by_id": null,
+                        "decided_at": null
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/join-requests/{join_request_id}": {
+      "get": {
+        "operationId": "workspaces_api_v1_me_join_requests_retrieve",
+        "description": "One of the caller's own join requests (its current status).\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "join_request_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/workspaces/api/v1/me/join-requests/{join_request_id}/cancel": {
+      "post": {
+        "operationId": "workspaces_api_v1_me_join_requests_cancel_create",
+        "description": "Withdraw the caller's own pending join request.\n\n**Permissions:** `IsAuthenticated`",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "join_request_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "tags": [
+          "Join requests"
+        ],
+        "security": [
+          {
+            "JWTCookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestResponse"
+                },
+                "examples": {
+                  "JoinRequestResponse": {
+                    "value": {
+                      "id": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b",
+                      "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
+                      "workspace_name": "Acme Engineering",
+                      "user_id": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b",
+                      "status": "pending",
+                      "payload": {
+                        "unit": "14"
+                      },
+                      "created_at": "2026-07-24T10:00:00Z",
+                      "display_name": "Ada Lovelace",
+                      "role": "member",
+                      "reason": "",
+                      "decided_by_id": null,
+                      "decided_at": null
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
     "/workspaces/api/v1/me/preferred-workspace": {
       "put": {
         "operationId": "workspaces_api_v1_me_preferred_workspace_update",
@@ -1664,6 +2534,73 @@
   },
   "components": {
     "schemas": {
+      "AccessResponse": {
+        "type": "object",
+        "description": "The caller's standing across workspaces (GET me/access).",
+        "properties": {
+          "is_guest": {
+            "type": "boolean",
+            "description": "True when the caller holds no active membership anywhere",
+            "example": true
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessStateResponse"
+            },
+            "description": "One entry per workspace the caller has any standing in (all of them, or the one asked for with ?workspace_id=, which answers a guest entry when there is none)"
+          }
+        },
+        "required": [
+          "is_guest"
+        ]
+      },
+      "AccessStateResponse": {
+        "type": "object",
+        "description": "The caller's standing in one workspace.",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace UUID",
+            "example": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d"
+          },
+          "workspace_name": {
+            "type": "string",
+            "description": "Workspace display name",
+            "example": "Acme Engineering"
+          },
+          "state": {
+            "type": "string",
+            "description": "member (active) / suspended (membership on hold) / invited (a live invitation names the caller) / pending (the caller's join request awaits a decision) / revoked (an admin removed the caller) / guest (none of these)",
+            "example": "pending"
+          },
+          "since": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 time the state began; null for guest",
+            "example": "2026-07-24T10:00:00Z"
+          },
+          "invitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The invitation an invited state rests on (accept it with POST me/invitations/{id}/accept)"
+          },
+          "join_request_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The request a pending state rests on",
+            "example": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b"
+          }
+        },
+        "required": [
+          "state",
+          "workspace_id",
+          "workspace_name"
+        ]
+      },
       "AuditEventResponse": {
         "type": "object",
         "description": "One line of a workspace's membership history.",
@@ -1841,13 +2778,31 @@
           },
           "email_registered": {
             "type": "boolean",
-            "description": "Whether an account already exists for the invited email — steers the frontend to login vs claim",
+            "description": "Whether an account already exists for the invited email — steers the frontend to login vs claim. Always false for a phone invitation (route on anchor instead)",
             "example": false
           },
           "expires_at": {
             "type": "string",
             "description": "ISO 8601 expiry time",
             "example": "2026-07-31T10:00:00Z"
+          },
+          "anchor": {
+            "type": "string",
+            "description": "Which address the invitation is bound to: email / phone. A phone invitation is taken up by signing in with that phone (OTP), then accepting; it has no claim step",
+            "example": "phone"
+          },
+          "phone_masked": {
+            "type": "string",
+            "description": "Invited phone, masked for the public page; \"\" for an email invitation",
+            "example": "+7*******67"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The host data attached at invite time, for the page to render (opaque to this module)",
+            "example": {
+              "unit": "14"
+            }
           }
         },
         "required": [
@@ -1877,7 +2832,7 @@
           },
           "email": {
             "type": "string",
-            "description": "Invited email address (normalized lowercase)",
+            "description": "Invited email address (normalized lowercase); \"\" for a phone invitation",
             "example": "alice@example.com"
           },
           "role": {
@@ -1938,8 +2893,27 @@
           "last_sent_at": {
             "type": "string",
             "nullable": true,
-            "description": "ISO 8601 time the invitation was last emailed; null if no letter was ever sent",
+            "description": "ISO 8601 time the invitation was last emailed (or texted); null if no letter was ever sent",
             "example": "2026-07-24T10:00:00Z"
+          },
+          "anchor": {
+            "type": "string",
+            "description": "Which address the invitation is bound to: email / phone",
+            "example": "phone"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "Invited phone in E.164; null for an email invitation",
+            "example": "+79991234567"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The host data attached at invite time (opaque to this module)",
+            "example": {
+              "unit": "14"
+            }
           }
         },
         "required": [
@@ -1953,6 +2927,177 @@
           "role",
           "status",
           "workspace_id"
+        ]
+      },
+      "JoinCodeLookupResponse": {
+        "type": "object",
+        "description": "What a join code reveals before a request is filed — deliberately little.",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID of the workspace the code belongs to",
+            "example": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d"
+          },
+          "workspace_name": {
+            "type": "string",
+            "description": "Display name of the workspace",
+            "example": "Acme Engineering"
+          },
+          "access": {
+            "type": "string",
+            "description": "The caller's standing there: member / suspended / invited / pending / revoked / guest",
+            "example": "guest"
+          }
+        },
+        "required": [
+          "access",
+          "workspace_id",
+          "workspace_name"
+        ]
+      },
+      "JoinCodeResponse": {
+        "type": "object",
+        "description": "The workspace's join code (admins only).",
+        "properties": {
+          "join_code": {
+            "type": "string",
+            "nullable": true,
+            "description": "The current code, or null while joining by code is off",
+            "example": "K7M2QX9P"
+          }
+        }
+      },
+      "JoinRequestApproveRequest": {
+        "type": "object",
+        "description": "Approve a join request.",
+        "properties": {
+          "role": {
+            "type": "string",
+            "nullable": true,
+            "description": "Role of the membership; omitted, JOIN_REQUEST_DEFAULT_ROLE",
+            "example": "member"
+          }
+        }
+      },
+      "JoinRequestCreateRequest": {
+        "type": "object",
+        "description": "File a join request.",
+        "properties": {
+          "join_code": {
+            "type": "string",
+            "description": "The code the workspace handed out (case and dashes ignored)",
+            "example": "K7M2-QX9P"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "nullable": true,
+            "description": "Opaque host data validated by the host's JOIN_REQUEST_VALIDATOR and handed to JOIN_REQUEST_APPROVE_HOOK on approval. A JSON object within PAYLOAD_MAX_BYTES",
+            "example": {
+              "unit": "14",
+              "relation": "owner"
+            }
+          }
+        },
+        "required": [
+          "join_code"
+        ]
+      },
+      "JoinRequestDeclineRequest": {
+        "type": "object",
+        "description": "Decline a join request.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "default": "",
+            "description": "Shown to the requester",
+            "example": "The unit number does not match our records",
+            "maxLength": 500
+          }
+        }
+      },
+      "JoinRequestResponse": {
+        "type": "object",
+        "description": "One join request.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Request UUID",
+            "example": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace UUID",
+            "example": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d"
+          },
+          "workspace_name": {
+            "type": "string",
+            "description": "Workspace display name",
+            "example": "Acme Engineering"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Requester UUID",
+            "example": "0192a3b4-1111-7d2c-b4a6-7c8d9e0f1a2b"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending / approved / declined / cancelled",
+            "example": "pending"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The host data stored with the request",
+            "example": {
+              "unit": "14"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 submission time",
+            "example": "2026-07-24T10:00:00Z"
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Requester's name (stapel-profiles), when known",
+            "example": "Ada Lovelace"
+          },
+          "role": {
+            "type": "string",
+            "description": "Role the membership was created with; \"\" until approved",
+            "example": "member"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The decliner's reason; \"\" otherwise",
+            "example": ""
+          },
+          "decided_by_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "UUID of the admin who decided; null while pending or when withdrawn"
+          },
+          "decided_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 decision (or withdrawal) time; null while pending"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "payload",
+          "status",
+          "user_id",
+          "workspace_id",
+          "workspace_name"
         ]
       },
       "MFAEnforcementStatus": {
@@ -2021,7 +3166,7 @@
             "items": {
               "type": "string"
             },
-            "description": "One or more emails to invite",
+            "description": "Emails to invite (one invitation each). At least one email or phone is required across both lists",
             "example": [
               "alice@example.com"
             ]
@@ -2030,11 +3175,27 @@
             "type": "string",
             "description": "Role to grant on acceptance",
             "example": "member"
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Phone numbers to invite in international format (one SMS invitation each, normalised to E.164); accepted by an account that verified that number",
+            "example": [
+              "+79991234567"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "nullable": true,
+            "description": "Opaque host data stored on every invitation of this request and handed to the host's INVITATION_ACCEPT_HOOK on acceptance. A JSON object within PAYLOAD_MAX_BYTES; visible to workspace admins and to the invitee",
+            "example": {
+              "unit": "14"
+            }
           }
-        },
-        "required": [
-          "emails"
-        ]
+        }
       },
       "MemberInviteResponse": {
         "type": "object",
@@ -2199,6 +3360,60 @@
           "workspace_id"
         ]
       },
+      "MyInvitationResponse": {
+        "type": "object",
+        "description": "A live invitation that names the caller (by email or verified phone).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Invitation UUID",
+            "example": "0192f1a4-9e3f-7d2c-b4a6-7c8d9e0f1a2b"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace UUID",
+            "example": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d"
+          },
+          "workspace_name": {
+            "type": "string",
+            "description": "Workspace display name",
+            "example": "Acme Engineering"
+          },
+          "role": {
+            "type": "string",
+            "description": "Role granted on acceptance",
+            "example": "member"
+          },
+          "anchor": {
+            "type": "string",
+            "description": "email / phone",
+            "example": "phone"
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "ISO 8601 expiry time",
+            "example": "2026-07-31T10:00:00Z"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The host data attached at invite time",
+            "example": {
+              "unit": "14"
+            }
+          }
+        },
+        "required": [
+          "anchor",
+          "expires_at",
+          "id",
+          "role",
+          "workspace_id",
+          "workspace_name"
+        ]
+      },
       "PaginatedAuditEventResponseList": {
         "type": "object",
         "properties": {
@@ -2264,6 +3479,64 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InvitationResponse"
+            }
+          },
+          "next_anchor": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Anchor value for next page. The raw value of the ordering field: a string for a datetime anchor, an integer for a sequence one. Set `anchor_type` on the paginator to narrow this."
+          },
+          "prev_anchor": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Anchor value for previous page. The raw value of the ordering field: a string for a datetime anchor, an integer for a sequence one. Set `anchor_type` on the paginator to narrow this."
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "Whether there are more items after this page",
+            "example": false
+          },
+          "has_prev": {
+            "type": "boolean",
+            "description": "Whether there are items before this page",
+            "example": false
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of items in current page",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "has_next",
+          "has_prev",
+          "count"
+        ]
+      },
+      "PaginatedJoinRequestResponseList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JoinRequestResponse"
             }
           },
           "next_anchor": {

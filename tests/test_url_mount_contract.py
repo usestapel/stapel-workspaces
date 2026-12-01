@@ -42,6 +42,37 @@ ROUTES = [
     # The caller's own stated home workspace — user-scoped, so it is a
     # literal route above the `<uuid:workspace_id>` block, not under one.
     ("workspace-preferred", {}, f"{MOUNT}/v1/me/preferred-workspace"),
+    # Membership entry (0.41): the caller's own standing, invitations and
+    # join requests, plus the code-addressed lookup and submit.
+    ("workspace-access", {}, f"{MOUNT}/v1/me/access"),
+    ("workspace-my-invitations", {}, f"{MOUNT}/v1/me/invitations"),
+    (
+        "workspace-my-invitation-accept",
+        {"invitation_id": INV},
+        f"{MOUNT}/v1/me/invitations/{INV}/accept",
+    ),
+    ("workspace-my-join-requests", {}, f"{MOUNT}/v1/me/join-requests"),
+    ("workspace-my-join-request", {"join_request_id": INV}, f"{MOUNT}/v1/me/join-requests/{INV}"),
+    (
+        "workspace-my-join-request-cancel",
+        {"join_request_id": INV},
+        f"{MOUNT}/v1/me/join-requests/{INV}/cancel",
+    ),
+    ("workspace-join-code-lookup", {"code": "K7M2QX9P"}, f"{MOUNT}/v1/join-codes/K7M2QX9P"),
+    ("workspace-join-request-create", {}, f"{MOUNT}/v1/join-requests"),
+    ("workspace-join-code", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}/join-code"),
+    ("workspace-join-code-rotate", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}/join-code/rotate"),
+    ("workspace-join-request-list", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}/join-requests"),
+    (
+        "workspace-join-request-approve",
+        {"workspace_id": WS, "join_request_id": INV},
+        f"{MOUNT}/v1/{WS}/join-requests/{INV}/approve",
+    ),
+    (
+        "workspace-join-request-decline",
+        {"workspace_id": WS, "join_request_id": INV},
+        f"{MOUNT}/v1/{WS}/join-requests/{INV}/decline",
+    ),
     ("workspace-detail", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}"),
     ("workspace-members", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}/members"),
     ("workspace-audit", {"workspace_id": WS}, f"{MOUNT}/v1/{WS}/audit"),

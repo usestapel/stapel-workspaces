@@ -45,6 +45,10 @@ from .capabilities import capabilities_for
 from .events import (
     EVENT_WORKSPACE_DELETED,
     EVENT_WORKSPACE_INVITATION_REVOKED,
+    EVENT_WORKSPACE_JOIN_REQUEST_APPROVED,
+    EVENT_WORKSPACE_JOIN_REQUEST_CANCELLED,
+    EVENT_WORKSPACE_JOIN_REQUEST_DECLINED,
+    EVENT_WORKSPACE_JOIN_REQUEST_SUBMITTED,
     EVENT_WORKSPACE_MEMBER_PASSWORD_RESET,
     EVENT_WORKSPACE_MEMBER_PROVISIONED,
     EVENT_WORKSPACE_MEMBER_REMOVED,
@@ -59,12 +63,15 @@ from .models import (
     SUSPENSION_NO_MFA,
     AuditAction,
     InvitationStatus,
+    JoinRequest,
+    JoinRequestStatus,
     MFAEnforcementState,
     ProvisionState,
     Role,
     Workspace,
     WorkspaceInvitation,
     WorkspaceMember,
+    WorkspaceMemberRemoval,
     WorkspaceMFAEnforcement,
     WorkspaceProvisionOperation,
     WorkspaceType,
@@ -673,10 +680,12 @@ def lock_workspace(workspace) -> Workspace | None:
 def invite_members(
     *,
     workspace: Workspace,
-    emails,
+    emails=(),
     role: str,
     invited_by,
     display_name: str | None = None,
+    phones=(),
+    payload: dict | None = None,
 ) -> list[WorkspaceInvitation]:
     """Reserve seats and create the batch's invitations in one transaction.
 
@@ -693,11 +702,12 @@ def invite_members(
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
-    emails = list(emails)
+    emails = list(emails or ())
+    phones = list(phones or ())
     verdict = check_org_entitlement(
         locked,
         ENT_MEMBERS_MAX,
-        quantity=member_seats_quantity(locked, additional=len(emails)),
+        quantity=member_seats_quantity(locked, additional=len(emails) + len(phones)),
     )
     if not verdict.allowed:
         raise EntitlementDenied(ENT_MEMBERS_MAX, verdict)
@@ -708,8 +718,19 @@ def invite_members(
             role=role,
             invited_by=invited_by,
             display_name=display_name,
+            payload=payload,
         )
         for email in emails
+    ] + [
+        create_invitation(
+            workspace=locked,
+            phone=phone,
+            role=role,
+            invited_by=invited_by,
+            display_name=display_name,
+            payload=payload,
+        )
+        for phone in phones
     ]
 
 
@@ -717,10 +738,12 @@ def invite_members(
 def create_invitation(
     *,
     workspace: Workspace,
-    email: str,
+    email: str | None = None,
     role: str,
     invited_by,
     display_name: str | None = None,
+    phone: str | None = None,
+    payload: dict | None = None,
 ) -> WorkspaceInvitation:
     """Create — or refresh — the workspace's live invitation for *email*.
 
@@ -732,26 +755,52 @@ def create_invitation(
     person and handed out two working tokens for one seat. The re-invite
     now lands on the existing row — role, name hint and TTL refreshed, the
     letter sent again — so the address has exactly one way in.
+
+    The anchor is exactly one of *email* / *phone* (0.41). A phone is
+    normalised to E.164 and the letter goes out as an SMS through the
+    notifications seam (:data:`NOTIFICATION_INVITATION_PHONE`). *payload* is
+    the host's opaque data for ``INVITATION_ACCEPT_HOOK``; a re-invite
+    replaces it with the one sent now.
     """
-    email = email.lower().strip()
+    from .hooks import check_payload
+    from .phones import normalize_phone
+
+    if bool(email) == bool(phone):
+        raise ValueError("an invitation needs exactly one of email / phone")
+    if phone:
+        normalized = normalize_phone(phone)
+        if normalized is None:
+            raise ValueError("not a valid international phone number")
+        anchor = {"phone": normalized}
+        email = ""
+    else:
+        email = email.lower().strip()
+        anchor = {"email": email}
+        phone = ""
+    payload = check_payload(payload)
     expires_at = timezone.now() + timedelta(
         days=workspaces_settings.INVITATION_TTL_DAYS
     )
     invitation = (
         WorkspaceInvitation.objects.select_for_update()
         .unresolved()
-        .filter(workspace=workspace, email=email)
+        .filter(workspace=workspace, **anchor)
         .first()
     )
     if invitation is not None:
         invitation.role = role
         invitation.expires_at = expires_at
         invitation.display_name_hint = (display_name or "").strip()
-        invitation.save(update_fields=["role", "expires_at", "display_name_hint"])
+        invitation.payload = payload
+        invitation.save(
+            update_fields=["role", "expires_at", "display_name_hint", "payload"]
+        )
     else:
         invitation = WorkspaceInvitation.objects.create(
             workspace=workspace,
             email=email,
+            phone=anchor.get("phone", ""),
+            payload=payload,
             role=role,
             invited_by=invited_by,
             token=token_urlsafe(32),
@@ -768,9 +817,20 @@ def create_invitation(
         actor=invited_by,
         subject_email=invitation.email,
         role=role,
+        **_phone_audit(invitation),
     )
     _send_invitation_notification(invitation)
     return invitation
+
+
+def _phone_audit(invitation: WorkspaceInvitation) -> dict:
+    """Audit metadata naming a phone anchor — masked: the journal is readable
+    by every member of the workspace, the full number only by its admins."""
+    if not invitation.phone:
+        return {}
+    from .phones import mask_phone
+
+    return {"subject_phone": mask_phone(invitation.phone)}
 
 
 def _frontend_url(path: str) -> str:
@@ -796,6 +856,10 @@ NOTIFICATION_INVITATION_DECLINE_CONFIRMED = "workspace.invitation.decline_confir
 #: Notification type of the answer sent to the inviter: their invitation was
 #: refused (>= stapel-notifications 0.12.0).
 NOTIFICATION_INVITATION_DECLINED = "workspace.invitation.declined"
+#: Notification type of an invitation anchored on a PHONE (0.41): the SMS
+#: carrying the link, for the first letter and for every resend alike (an
+#: SMS has no room for a second copy, and a reminder costs the same).
+NOTIFICATION_INVITATION_PHONE = "workspace.invitation.phone"
 
 
 def _send_invitation_notification(
@@ -838,6 +902,9 @@ def _send_invitation_notification(
     this module deliberately answers it: ``email_registered`` on the
     token-gated, email-masked, throttled invitation preview.
     """
+    if invitation.phone:
+        _send_phone_invitation_notification(invitation)
+        return
     try:
         from django.contrib.auth import get_user_model
         from stapel_core.notifications import request_notification
@@ -928,6 +995,65 @@ def _send_invitation_notification(
         )
 
 
+def _inviter_name(invitation: WorkspaceInvitation) -> str:
+    inviter = invitation.invited_by
+    if inviter is None:
+        return ""
+    names = _fetch_profile_display_names([inviter.pk])
+    return (
+        names.get(str(inviter.pk))
+        or (inviter.get_full_name() or "").strip()
+        or inviter.email
+        or ""
+    )
+
+
+def _send_phone_invitation_notification(invitation: WorkspaceInvitation) -> None:
+    """The SMS twin of :func:`_send_invitation_notification` (0.41).
+
+    Same seam (``request_notification`` → stapel-notifications, which owns
+    the SMS provider), same best-effort contract, same cooldown clock. The
+    number travels as the explicit ``phone`` target; a ``user_id`` rides
+    along only when an account has VERIFIED that number, so its language and
+    preferences apply. One type for the first SMS and every resend.
+    """
+    try:
+        from django.contrib.auth import get_user_model
+        from stapel_core.notifications import request_notification
+
+        target = {"phone": invitation.phone}
+        invitee = (
+            get_user_model()
+            .objects.filter(phone=invitation.phone, is_phone_verified=True)
+            .first()
+        )
+        if invitee is not None:
+            target["user_id"] = str(invitee.pk)
+        request_notification(
+            NOTIFICATION_INVITATION_PHONE,
+            variables={
+                "workspace_name": invitation.workspace.name,
+                "inviter_name": _inviter_name(invitation),
+                "accept_url": _frontend_url(f"/invite/{invitation.token}"),
+            },
+            source_service="workspaces",
+            **target,
+        )
+        stamped = timezone.now()
+        WorkspaceInvitation.objects.filter(pk=invitation.pk).update(
+            last_sent_at=stamped
+        )
+        invitation.last_sent_at = stamped
+    except Exception:
+        logger.exception(
+            "failed to request phone invitation notification for %s", invitation.pk
+        )
+
+
+class _NoReceipt(Exception):
+    pass
+
+
 def _send_decline_notifications(
     invitation: WorkspaceInvitation, *, language: str | None = None
 ) -> None:
@@ -978,7 +1104,11 @@ def _send_decline_notifications(
         )
         return
 
+    # A phone invitation gets no receipt: there is no mailbox to put it in,
+    # and an SMS that only confirms a "no" is a cost nobody asked for.
     try:
+        if not invitation.email:
+            raise _NoReceipt
         target = {"email": invitation.email}
         invitee = (
             get_user_model().objects.filter(email__iexact=invitation.email).first()
@@ -992,6 +1122,8 @@ def _send_decline_notifications(
             language=language or translation.get_language(),
             **target,
         )
+    except _NoReceipt:
+        pass
     except Exception:
         logger.exception("failed to request decline receipt for %s", invitation.pk)
 
@@ -1003,7 +1135,8 @@ def _send_decline_notifications(
             NOTIFICATION_INVITATION_DECLINED,
             variables={
                 "workspace_name": invitation.workspace.name,
-                "invitee_email": invitation.email,
+                # The address the inviter typed, whichever anchor it is.
+                "invitee_email": invitation.address,
             },
             source_service="workspaces",
             email=inviter.email,
@@ -1196,6 +1329,7 @@ def revoke_invitation(
         actor=revoked_by,
         subject_email=locked.email,
         role=locked.role,
+        **_phone_audit(locked),
     )
     emit(
         EVENT_WORKSPACE_INVITATION_REVOKED,
@@ -1244,8 +1378,12 @@ def resend_cooldown_remaining(invitation: WorkspaceInvitation) -> int:
     last_sent = (
         WorkspaceInvitation.objects.filter(
             workspace_id=invitation.workspace_id,
-            email__iexact=invitation.email,
             last_sent_at__isnull=False,
+            **(
+                {"phone": invitation.phone}
+                if invitation.phone
+                else {"email__iexact": invitation.email}
+            ),
         )
         .order_by("-last_sent_at")
         .values_list("last_sent_at", flat=True)
@@ -1379,6 +1517,7 @@ def decline_invitation(
         subject=user,
         subject_email=locked.email,
         role=locked.role,
+        **_phone_audit(locked),
     )
     # Both letters, requested the same way the invitation's own letter is
     # (see the sibling call in resend): inside the transaction, best-effort,
@@ -1427,7 +1566,7 @@ def accept_invitation(*, invitation: WorkspaceInvitation, user) -> WorkspaceMemb
             raise EntitlementDenied(ENT_MEMBERS_MAX, verdict)
     locked.accepted_at = timezone.now()
     locked.save(update_fields=["accepted_at"])
-    member, _ = WorkspaceMember.objects.get_or_create(
+    member, created = WorkspaceMember.objects.get_or_create(
         workspace=locked.workspace,
         user=user,
         # display_name_hint only applies on CREATE (get_or_create's
@@ -1454,6 +1593,16 @@ def accept_invitation(*, invitation: WorkspaceInvitation, user) -> WorkspaceMemb
             locked.workspace
         ).policies_for_invited_members(),
     )
+    # The host's half of the same fact (0.41): what the inviter attached in
+    # `payload` becomes the host's own rows HERE, in this transaction — a
+    # refusal or a failure rolls the membership back with it. Called for an
+    # existing member too (`created=False`): an invitation can carry new
+    # host data for somebody who is already in.
+    from .hooks import run_invitation_accept_hook
+
+    run_invitation_accept_hook(
+        invitation=locked, member=member, user=user, created=created
+    )
     # TWO lines, not one: "this invitation was taken up" and "this person is
     # now in the organization" are separate facts the owner asked to track
     # separately, and they can come apart — a re-accept of an existing
@@ -1466,6 +1615,7 @@ def accept_invitation(*, invitation: WorkspaceInvitation, user) -> WorkspaceMemb
         subject=user,
         subject_email=locked.email,
         role=locked.role,
+        **_phone_audit(locked),
     )
     if not already_member:
         record_audit(
@@ -1476,6 +1626,7 @@ def accept_invitation(*, invitation: WorkspaceInvitation, user) -> WorkspaceMemb
             subject_email=locked.email,
             role=member.role,
             invited_by=str(locked.invited_by_id) if locked.invited_by_id else None,
+            **_phone_audit(locked),
         )
     # Subscribers must be idempotent (at-least-once delivery), so emitting
     # again for an already-existing membership is safe.
@@ -1583,6 +1734,19 @@ def remove_member(*, member: WorkspaceMember, actor):
     removed_user = locked.user
     removed_role = locked.role
     locked.delete()
+    # The trace "was removed here" (0.41) — read by access_states() so a
+    # client can say "your access was closed" instead of "join us". Leaving
+    # on one's own leaves none.
+    actor_id = getattr(actor, "pk", actor)
+    if actor_id is not None and str(actor_id) != str(removed_user.pk):
+        WorkspaceMemberRemoval.objects.update_or_create(
+            workspace=workspace,
+            user=removed_user,
+            defaults={
+                "removed_by_id": actor_id,
+                "removed_at": timezone.now(),
+            },
+        )
     # Transactional outbox: leaves iff this transaction commits. The
     # cross-service kick signal (spec §A4) — e.g. a rooms service
     # disconnects the user from an ongoing call.
@@ -2833,3 +2997,428 @@ def can_create_workspace(user) -> bool:
     if policy == CREATE_POLICY_CLOSED:
         return False
     return user.pk in instance_owner_ids()
+
+
+# ---------------------------------------------------------------------------
+# Membership entry (0.41): who an invitation is addressed to, join codes,
+# join requests and the caller's access state per workspace.
+# ---------------------------------------------------------------------------
+
+
+def invitation_addressed_to(invitation: WorkspaceInvitation, user) -> bool:
+    """Whether *user* is the person *invitation* names.
+
+    Email anchor: the account's address, case-insensitively (the rule the
+    accept endpoint always had). Phone anchor: the account's VERIFIED phone
+    in E.164 — an unverified number on an account proves nothing.
+    """
+    from .phones import verified_phone_of
+
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if invitation.phone:
+        return verified_phone_of(user) == invitation.phone
+    email = (getattr(user, "email", "") or "").lower()
+    return bool(email) and email == invitation.email.lower()
+
+
+def invitations_addressed_to(user):
+    """Live invitations naming *user* by email or by verified phone."""
+    from .phones import verified_phone_of
+
+    anchors = models.Q(pk__in=[])
+    email = (getattr(user, "email", "") or "").strip()
+    if email:
+        anchors |= models.Q(email__iexact=email)
+    phone = verified_phone_of(user)
+    if phone:
+        anchors |= models.Q(phone=phone)
+    return (
+        WorkspaceInvitation.objects.pending()
+        .filter(anchors, workspace__deleted_at__isnull=True)
+        .select_related("workspace")
+    )
+
+
+#: Join-code alphabet: upper-case letters and digits minus the look-alikes
+#: 0/O, 1/I/L — a code is read aloud and typed by hand.
+JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def _normalize_join_code(raw) -> str:
+    """Upper-case, without spaces and dashes: what a person typed → the key."""
+    if not isinstance(raw, str):
+        return ""
+    return "".join(ch for ch in raw.upper() if ch not in " -\t")
+
+
+def workspace_by_join_code(raw) -> Workspace | None:
+    code = _normalize_join_code(raw)
+    if not code:
+        return None
+    return Workspace.objects.filter(join_code=code, deleted_at__isnull=True).first()
+
+
+def _mint_join_code() -> str:
+    import secrets
+
+    from .conf import join_code_length
+
+    return "".join(
+        secrets.choice(JOIN_CODE_ALPHABET) for _ in range(join_code_length())
+    )
+
+
+@transaction.atomic
+def rotate_join_code(*, workspace: Workspace, actor) -> str:
+    """Mint a new join code for *workspace* (turning joining by code on).
+
+    The old code stops working the moment this commits. Collisions are
+    retried inside a savepoint against the unique index, never pre-checked
+    with a read another transaction can invalidate.
+    """
+    from django.db import IntegrityError
+
+    locked = lock_workspace(workspace)
+    if locked is None:
+        raise Workspace.DoesNotExist("workspace is gone")
+    for _ in range(8):
+        code = _mint_join_code()
+        try:
+            with transaction.atomic():
+                Workspace.objects.filter(pk=locked.pk).update(
+                    join_code=code, updated_at=timezone.now()
+                )
+        except IntegrityError:
+            continue
+        break
+    else:  # pragma: no cover - 8 collisions in a ~1e12 space
+        raise RuntimeError("could not mint a unique join code")
+    record_audit(workspace=locked, action=AuditAction.JOIN_CODE_ROTATED, actor=actor)
+    return code
+
+
+@transaction.atomic
+def disable_join_code(*, workspace: Workspace, actor) -> None:
+    """Turn joining by code off. Pending requests stay decidable."""
+    locked = lock_workspace(workspace)
+    if locked is None:
+        raise Workspace.DoesNotExist("workspace is gone")
+    if locked.join_code is None:
+        return
+    Workspace.objects.filter(pk=locked.pk).update(
+        join_code=None, updated_at=timezone.now()
+    )
+    record_audit(
+        workspace=locked,
+        action=AuditAction.JOIN_CODE_ROTATED,
+        actor=actor,
+        disabled=True,
+    )
+
+
+class AlreadyMember(Exception):
+    """The requester already holds a membership in the workspace."""
+
+
+class JoinRequestPending(Exception):
+    """A different pending request of this user exists for the workspace."""
+
+    def __init__(self, join_request: JoinRequest):
+        self.join_request = join_request
+        super().__init__(str(join_request.pk))
+
+
+class JoinRequestNotPending(Exception):
+    """The request was decided or withdrawn before this transition."""
+
+
+def _join_request_event(join_request: JoinRequest, **extra) -> dict:
+    return {
+        "workspace_id": str(join_request.workspace_id),
+        "join_request_id": str(join_request.pk),
+        "user_id": str(join_request.user_id),
+        **extra,
+    }
+
+
+@transaction.atomic
+def submit_join_request(*, workspace: Workspace, user, payload) -> tuple[JoinRequest, bool]:
+    """File a join request; returns ``(request, created)``.
+
+    The host validator runs first (``JOIN_REQUEST_VALIDATOR``) and its
+    answer is what is stored. A pending request of the same user for the
+    same workspace with the SAME payload is returned as is (``created`` is
+    False) — a retried submit is not a second request; with a different
+    payload it raises :class:`JoinRequestPending`. The database holds the
+    "one pending per (workspace, user)" rule; two simultaneous submits meet
+    at that index and the loser is answered from the winner's row.
+
+    Raises :class:`AlreadyMember` for an account that holds an accepted
+    membership (suspended included — re-applying is not how a suspension
+    ends), and :class:`~stapel_workspaces.hooks.HookRefused` from the host.
+    """
+    from django.db import IntegrityError
+
+    from .hooks import check_payload, run_join_request_validator
+
+    payload = check_payload(payload)
+    if WorkspaceMember.objects.filter(workspace=workspace, user=user).accepted().exists():
+        raise AlreadyMember()
+    payload = run_join_request_validator(workspace=workspace, user=user, payload=payload)
+
+    def _answer_from(existing: JoinRequest) -> tuple[JoinRequest, bool]:
+        if existing.payload == payload:
+            return existing, False
+        raise JoinRequestPending(existing)
+
+    existing = (
+        JoinRequest.objects.select_for_update()
+        .pending()
+        .filter(workspace=workspace, user=user)
+        .first()
+    )
+    if existing is not None:
+        return _answer_from(existing)
+    try:
+        with transaction.atomic():
+            join_request = JoinRequest.objects.create(
+                workspace=workspace, user=user, payload=payload
+            )
+    except IntegrityError:
+        existing = JoinRequest.objects.pending().filter(
+            workspace=workspace, user=user
+        ).first()
+        if existing is None:
+            raise
+        return _answer_from(existing)
+    record_audit(
+        workspace=workspace,
+        action=AuditAction.JOIN_REQUEST_SUBMITTED,
+        actor=user,
+        subject=user,
+    )
+    emit(EVENT_WORKSPACE_JOIN_REQUEST_SUBMITTED, _join_request_event(join_request))
+    return join_request, True
+
+
+def _lock_pending_request(join_request: JoinRequest) -> JoinRequest:
+    locked = (
+        JoinRequest.objects.select_for_update()
+        .pending()
+        .select_related("workspace", "user")
+        .filter(pk=join_request.pk)
+        .first()
+    )
+    if locked is None:
+        raise JoinRequestNotPending()
+    return locked
+
+
+@transaction.atomic
+def approve_join_request(
+    *, join_request: JoinRequest, actor, role: str
+) -> tuple[JoinRequest, WorkspaceMember]:
+    """Approve: the membership, the host's rows and the decision — one commit.
+
+    Under the workspace lock (seats are counted there, as on accept) the
+    request is re-read as pending, the membership is created with *role*
+    (or an existing one is kept as it is), the org's first-login policies
+    are applied, and ``JOIN_REQUEST_APPROVE_HOOK`` runs. Any of them
+    failing rolls everything back: no "approved" without the member, no
+    member without the host's half.
+
+    Raises :class:`JoinRequestNotPending` (a concurrent decision got there
+    first — approving twice creates nothing twice), ``EntitlementDenied``,
+    ``ValueError`` when the workspace is gone, and whatever the hook raises.
+    """
+    from .hooks import run_join_request_approve_hook
+
+    workspace = lock_workspace(join_request.workspace_id)
+    if workspace is None:
+        raise ValueError("workspace is gone")
+    locked = _lock_pending_request(join_request)
+    user = locked.user
+    now = timezone.now()
+    member = (
+        WorkspaceMember.objects.select_for_update()
+        .filter(workspace=workspace, user=user)
+        .first()
+    )
+    created = member is None or member.accepted_at is None
+    if created:
+        verdict = check_org_entitlement(
+            workspace,
+            ENT_MEMBERS_MAX,
+            quantity=member_seats_quantity(workspace, additional=1),
+        )
+        if not verdict.allowed:
+            raise EntitlementDenied(ENT_MEMBERS_MAX, verdict)
+        if member is None:
+            member = WorkspaceMember.objects.create(
+                workspace=workspace,
+                user=user,
+                role=role,
+                invited_by=actor,
+                accepted_at=now,
+            )
+        else:
+            member.role = role
+            member.accepted_at = now
+            member.save(update_fields=["role", "accepted_at"])
+        apply_first_login_policies(
+            user_id=user.pk,
+            policies=security_settings_for(workspace).policies_for_invited_members(),
+        )
+    locked.status = JoinRequestStatus.APPROVED
+    locked.role = member.role
+    locked.decided_by = actor
+    locked.decided_at = now
+    locked.save(update_fields=["status", "role", "decided_by", "decided_at", "updated_at"])
+    run_join_request_approve_hook(
+        join_request=locked, member=member, actor=actor, created=created
+    )
+    record_audit(
+        workspace=workspace,
+        action=AuditAction.JOIN_REQUEST_APPROVED,
+        actor=actor,
+        subject=user,
+        role=member.role,
+    )
+    emit(
+        EVENT_WORKSPACE_JOIN_REQUEST_APPROVED,
+        _join_request_event(
+            locked, role=str(member.role), decided_by=str(actor.pk), member_created=created
+        ),
+    )
+    if created:
+        record_audit(
+            workspace=workspace,
+            action=AuditAction.MEMBER_JOINED,
+            actor=actor,
+            subject=user,
+            role=member.role,
+            join_request=str(locked.pk),
+        )
+        emit(
+            "workspace.member_joined",
+            {
+                "workspace_id": str(workspace.pk),
+                "user_id": str(user.pk),
+                "role": str(member.role),
+            },
+        )
+        invalidate_membership_cache(workspace.pk, user.pk, absence_is_normal=True)
+        workspace_member_changed.send(
+            sender=WorkspaceMember,
+            workspace=workspace,
+            user=user,
+            role=member.role,
+            action="added",
+        )
+    return locked, member
+
+
+@transaction.atomic
+def decline_join_request(*, join_request: JoinRequest, actor, reason: str = "") -> JoinRequest:
+    """An admin says no. The reason is shown to the requester."""
+    locked = _lock_pending_request(join_request)
+    locked.status = JoinRequestStatus.DECLINED
+    locked.decided_by = actor
+    locked.decided_at = timezone.now()
+    locked.reason = (reason or "").strip()[:500]
+    locked.save(update_fields=["status", "decided_by", "decided_at", "reason", "updated_at"])
+    record_audit(
+        workspace=locked.workspace_id,
+        action=AuditAction.JOIN_REQUEST_DECLINED,
+        actor=actor,
+        subject=locked.user_id,
+    )
+    emit(
+        EVENT_WORKSPACE_JOIN_REQUEST_DECLINED,
+        _join_request_event(locked, decided_by=str(actor.pk)),
+    )
+    return locked
+
+
+@transaction.atomic
+def cancel_join_request(*, join_request: JoinRequest, user) -> JoinRequest:
+    """The requester withdraws their own pending request."""
+    locked = _lock_pending_request(join_request)
+    if str(locked.user_id) != str(user.pk):
+        raise JoinRequestNotPending()
+    locked.status = JoinRequestStatus.CANCELLED
+    locked.decided_at = timezone.now()
+    locked.save(update_fields=["status", "decided_at", "updated_at"])
+    record_audit(
+        workspace=locked.workspace_id,
+        action=AuditAction.JOIN_REQUEST_CANCELLED,
+        actor=user,
+        subject=user,
+    )
+    emit(EVENT_WORKSPACE_JOIN_REQUEST_CANCELLED, _join_request_event(locked))
+    return locked
+
+
+#: Access states, strongest first (see :func:`access_states`).
+ACCESS_MEMBER = "member"
+ACCESS_SUSPENDED = "suspended"
+ACCESS_INVITED = "invited"
+ACCESS_PENDING = "pending"
+ACCESS_REVOKED = "revoked"
+ACCESS_GUEST = "guest"
+_ACCESS_ORDER = (
+    ACCESS_MEMBER,
+    ACCESS_SUSPENDED,
+    ACCESS_INVITED,
+    ACCESS_PENDING,
+    ACCESS_REVOKED,
+)
+
+
+def access_states(user, workspace_id=None) -> list[dict]:
+    """The caller's standing in every workspace they have one in.
+
+    One entry per workspace, the strongest state winning:
+    ``member`` (active membership) > ``suspended`` (accepted, suspended) >
+    ``invited`` (a live invitation names them) > ``pending`` (their join
+    request awaits a decision) > ``revoked`` (an admin removed them).
+    A workspace with none of these is absent — the caller is a ``guest``
+    there. With *workspace_id* the list holds at most that workspace.
+
+    Each entry: ``workspace_id``, ``workspace_name``, ``state``,
+    ``invitation_id`` / ``join_request_id`` when that is what the state
+    rests on, ``since`` (when that state began).
+    """
+    found: dict[str, dict] = {}
+
+    def offer(ws, state, since, **ids):
+        key = str(ws.pk)
+        current = found.get(key)
+        if current is not None and _ACCESS_ORDER.index(current["state"]) <= _ACCESS_ORDER.index(state):
+            return
+        found[key] = {
+            "workspace_id": ws.pk,
+            "workspace_name": ws.name,
+            "state": state,
+            "since": since,
+            "invitation_id": ids.get("invitation_id"),
+            "join_request_id": ids.get("join_request_id"),
+        }
+
+    def scoped(qs, field="workspace_id"):
+        qs = qs.filter(workspace__deleted_at__isnull=True)
+        return qs.filter(**{field: workspace_id}) if workspace_id else qs
+
+    for m in scoped(WorkspaceMember.objects.filter(user=user).accepted()).select_related("workspace"):
+        if m.suspended_at is not None:
+            offer(m.workspace, ACCESS_SUSPENDED, m.suspended_at)
+        else:
+            offer(m.workspace, ACCESS_MEMBER, m.accepted_at)
+    for inv in scoped(invitations_addressed_to(user)):
+        offer(inv.workspace, ACCESS_INVITED, inv.created_at, invitation_id=inv.pk)
+    for jr in scoped(JoinRequest.objects.filter(user=user).pending()).select_related("workspace"):
+        offer(jr.workspace, ACCESS_PENDING, jr.created_at, join_request_id=jr.pk)
+    for rm in scoped(WorkspaceMemberRemoval.objects.filter(user=user)).select_related("workspace"):
+        offer(rm.workspace, ACCESS_REVOKED, rm.removed_at)
+    return sorted(found.values(), key=lambda e: (e["workspace_name"], str(e["workspace_id"])))
