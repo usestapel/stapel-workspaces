@@ -3203,6 +3203,15 @@ def submit_join_request(*, workspace: Workspace, user, payload) -> tuple[JoinReq
 
 
 def _lock_pending_request(join_request: JoinRequest) -> JoinRequest:
+    """Re-read *join_request* as pending under its row lock.
+
+    The workspace row is locked FIRST, the same order approve takes (it
+    counts seats under the workspace lock): a cancel or decline that locked
+    the request first and the workspace later (writes referencing the
+    workspace take a key-share lock on it) deadlocks against a concurrent
+    approval on PostgreSQL.
+    """
+    lock_workspace(join_request.workspace_id)
     locked = (
         JoinRequest.objects.select_for_update()
         .pending()

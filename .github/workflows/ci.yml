@@ -186,6 +186,41 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  postgres:
+    # The suite on PostgreSQL, including the real-concurrency tests (marker
+    # `postgres`, deselected on SQLite): simultaneous join-request submits,
+    # approve racing cancel, double approve. SQLite ignores FOR UPDATE.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: workspaces
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install with a PostgreSQL driver
+        run: |
+          pip install -e ".[all]" || pip install -e .
+          pip install pytest pytest-django "stapel-tools>=0.84.0,<1" "psycopg[binary]>=3.1"
+          pip install --no-deps stapel-profiles "stapel-notifications>=0.6.1"
+      - name: Tests on PostgreSQL (every marker)
+        env:
+          STAPEL_WORKSPACES_TEST_DATABASE: postgres
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: workspaces
+        run: pytest tests/ -m "" -v
+
   release-track:
     # Release gate — library-standard §7.4. Installs the package the way an end
     # user does: dependencies (incl. stapel-core) resolved from PyPI strictly by

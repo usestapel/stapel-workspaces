@@ -102,7 +102,10 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 django_find_project = false
-addopts = "--tb=short -q"
+addopts = "--tb=short -q -m 'not postgres'"
+markers = [
+    "postgres: real-concurrency tests; need STAPEL_WORKSPACES_TEST_DATABASE=postgres (CI job `postgres`)",
+]
 
 [tool.coverage.run]
 # Exclude test scaffolding and generated migrations from coverage metrics.

@@ -58,6 +58,34 @@ def profiles_co_mounted() -> bool:
         return False
 
 
+def _on_postgres(contract: bool) -> bool:
+    """The test harness on PostgreSQL (``STAPEL_WORKSPACES_TEST_DATABASE=
+    postgres``, CI job ``postgres``); never the contract harness."""
+    import os
+
+    return (
+        not contract
+        and os.environ.get("STAPEL_WORKSPACES_TEST_DATABASE") == "postgres"  # noqa: CFG001 — test harness
+    )
+
+
+def _databases(contract: bool) -> dict:
+    """SQLite in memory; PostgreSQL from the libpq PG* variables when
+    :func:`_on_postgres` (the real-concurrency tests, marker ``postgres``)."""
+    import os
+
+    if _on_postgres(contract):
+        return {"default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("PGDATABASE", "workspaces"),  # noqa: CFG001 — test-harness database, not a module knob
+            "USER": os.environ.get("PGUSER", "postgres"),  # noqa: CFG001 — test-harness database, not a module knob
+            "PASSWORD": os.environ.get("PGPASSWORD", ""),  # noqa: CFG001 — test-harness database, not a module knob
+            "HOST": os.environ.get("PGHOST", "localhost"),  # noqa: CFG001 — test-harness database, not a module knob
+            "PORT": os.environ.get("PGPORT", "5432"),  # noqa: CFG001 — test-harness database, not a module knob
+        }}
+    return {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+
+
 def settings_kwargs(
     *,
     root_urlconf: str = "stapel_workspaces.conftest_urls",
@@ -111,12 +139,7 @@ def settings_kwargs(
             "stapel_workspaces",
         ],
         AUTH_USER_MODEL="users.User",
-        DATABASES={
-            "default": {
-                "ENGINE": "django.db.backends.sqlite3",
-                "NAME": ":memory:",
-            }
-        },
+        DATABASES=_databases(contract),
         DEFAULT_AUTO_FIELD="django.db.models.BigAutoField",
         USE_TZ=True,
         APPEND_SLASH=False,
@@ -138,12 +161,18 @@ def settings_kwargs(
         },
         SERVICE_NAME="workspaces",
         FRONTEND_URL="https://app.example.com",
-        # Skip migrations — create tables directly from models
-        MIGRATION_MODULES={
-            "users": None,
-            "workspaces": None,
-            "stapel_eventstore": None,
-        },
+        # Skip migrations — create tables directly from models. PostgreSQL
+        # runs them instead: it checks the foreign keys of a synced table at
+        # once, and the concurrency tests should meet the shipped schema.
+        MIGRATION_MODULES=(
+            {}
+            if _on_postgres(contract)
+            else {
+                "users": None,
+                "workspaces": None,
+                "stapel_eventstore": None,
+            }
+        ),
     )
     if not contract and profiles_co_mounted():
         # Opt-in, test harness only, and deliberately never the contract
