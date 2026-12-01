@@ -68,6 +68,29 @@ pulled in by stapel-core; now declared).
 `notification.workspace.invitation.phone.sms`
 (variables `workspace_name`, `inviter_name`, `accept_url`).
 
+### Fixed — review before release
+
+- **An email invitation found without its token needs a VERIFIED email.**
+  `GET me/invitations`, `POST me/invitations/<id>/accept` and the `invited`
+  state of `GET me/access` match an email anchor only when the account has
+  `is_email_verified`; an address typed into an unverified account proves
+  no mailbox. The token path (`POST invitations/accept`) keeps its rule —
+  the link itself is the proof.
+- **Join request transitions lock the workspace first.** Cancel and
+  decline took the request row and then (through the write) the workspace
+  row, approve the other way round; on PostgreSQL an approval racing a
+  withdrawal deadlocked and one side answered 500. All three now take the
+  workspace lock first, the order `lock_workspace` documents.
+- **`last_sent_at` is stamped only when the notifications seam took the
+  request.** `request_notification` answering False (nothing queued) no
+  longer reads as "sent" — on the email path as well as the SMS path. The
+  field is a hand-off time, not a delivery receipt (schema text says so).
+- **A removal trace does not outlive the account's own departure.** Removed,
+  re-admitted and then leaving on one's own no longer reads `revoked`.
+- CI: a `postgres` job runs the suite on PostgreSQL 16 including the
+  real-concurrency tests (marker `postgres`): simultaneous submits, approve
+  racing cancel, double approve.
+
 ## [0.40.0] — 2026-11-30
 
 ### Added — `scope`: the request's workspace for other modules' providers

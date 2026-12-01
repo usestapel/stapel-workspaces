@@ -225,7 +225,7 @@ class InvitationResponse:
         invited_by_id: UUID of the admin who sent it; null when that account is gone. Example: 0192a...
         display_name: Name hint typed for this invitee at invite time, if any; null otherwise. Example: Ada Lovelace
         revoked_by_id: UUID of the admin who withdrew it; null unless revoked, or when that account is gone. Example: 0192a...
-        last_sent_at: ISO 8601 time the invitation was last emailed (or texted); null if no letter was ever sent. Example: 2026-07-24T10:00:00Z
+        last_sent_at: ISO 8601 time the invitation letter (email) or SMS (phone) was last handed to the notification service; null if no hand-off succeeded. A hand-off is not a delivery receipt: whether the message went out is the notification service's to report. Example: 2026-07-24T10:00:00Z
         anchor: Which address the invitation is bound to: email / phone. Example: phone
         phone: Invited phone in E.164; null for an email invitation. Example: +79991234567
         payload: The host data attached at invite time (opaque to this module). Example: {"unit": "14"}

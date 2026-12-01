@@ -4518,7 +4518,7 @@
           "last_sent_at": {
             "type": "string",
             "nullable": true,
-            "description": "ISO 8601 time the invitation was last emailed (or texted); null if no letter was ever sent",
+            "description": "ISO 8601 time the invitation letter (email) or SMS (phone) was last handed to the notification service; null if no hand-off succeeded. A hand-off is not a delivery receipt: whether the message went out is the notification service's to report",
             "example": "2026-07-24T10:00:00Z"
           },
           "anchor": {

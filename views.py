@@ -2007,7 +2007,7 @@ class InvitationAcceptView(BillingSeamMixin, SerializerSeamsMixin, APIView):
         # Invitations are personal: any token holder must not be able to
         # join with the invited role under a different account. Email
         # anchor: the account's address; phone anchor: its VERIFIED phone.
-        if not services.invitation_addressed_to(inv, request.user):
+        if not services.invitation_addressed_to(inv, request.user, by_token=True):
             return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)
         if inv.workspace.deleted_at:
             return StapelErrorResponse(404, ERR_404_INVITATION_NOT_FOUND)

@@ -476,8 +476,9 @@ migrations (`makemigrations workspaces --check --dry-run` reports no changes).
 - **Don't loosen the invitation contract.** Tokens are single-use (enforced with
   `select_for_update` in `accept_invitation`) and personal — `InvitationAcceptView`
   rejects a token whose anchor does not name the caller
-  (`services.invitation_addressed_to`: the account's email, or its VERIFIED phone).
-  A custom accept flow must keep both properties.
+  (`services.invitation_addressed_to`: the account's email with the token, its
+  VERIFIED email without it — `me/invitations`, accept by id, `me/access` — or its
+  VERIFIED phone either way). A custom accept flow must keep both properties.
 - **Don't write host rows for an accepted invitation or an approved request in a
   `workspace.member_joined` subscriber.** Use `INVITATION_ACCEPT_HOOK` /
   `JOIN_REQUEST_APPROVE_HOOK`: they run in the membership's transaction, so there is

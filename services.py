@@ -967,7 +967,7 @@ def _send_invitation_notification(
                 if invitee is not None
                 else NOTIFICATION_INVITATION_NEW_USER
             )
-        request_notification(
+        handed_off = request_notification(
             notification_type,
             variables={
                 "workspace_name": invitation.workspace.name,
@@ -982,17 +982,35 @@ def _send_invitation_notification(
         # "when was this address last mailed about this invitation" cannot
         # drift from "when did we last mail it" the way a caller-side stamp
         # would. A request that never got this far (no notifications module,
-        # a transport error — the except below) leaves the clock alone: no
-        # letter was sent, so nothing is owed a cooldown.
-        stamped = timezone.now()
-        WorkspaceInvitation.objects.filter(pk=invitation.pk).update(
-            last_sent_at=stamped
-        )
-        invitation.last_sent_at = stamped
+        # a transport error — the except below, or the seam answering False)
+        # leaves the clock alone: no letter was sent, so nothing is owed a
+        # cooldown and `last_sent_at` does not claim one.
+        _stamp_sent(invitation, handed_off)
     except Exception:
         logger.exception(
             "failed to request invitation notification for %s", invitation.pk
         )
+
+
+def _stamp_sent(invitation: WorkspaceInvitation, handed_off) -> None:
+    """Stamp ``last_sent_at`` unless the notifications seam refused the request.
+
+    ``request_notification`` answers False when the request never reached
+    the bus; then nothing was sent and the invitation must not say it was.
+    Any other answer is a hand-off (the seam's contract is True/False).
+    """
+    if handed_off is False:
+        logger.warning(
+            "invitation %s: the notification request was not queued; "
+            "last_sent_at left unset",
+            invitation.pk,
+        )
+        return
+    stamped = timezone.now()
+    WorkspaceInvitation.objects.filter(pk=invitation.pk).update(
+        last_sent_at=stamped
+    )
+    invitation.last_sent_at = stamped
 
 
 def _inviter_name(invitation: WorkspaceInvitation) -> str:
@@ -1029,7 +1047,7 @@ def _send_phone_invitation_notification(invitation: WorkspaceInvitation) -> None
         )
         if invitee is not None:
             target["user_id"] = str(invitee.pk)
-        request_notification(
+        handed_off = request_notification(
             NOTIFICATION_INVITATION_PHONE,
             variables={
                 "workspace_name": invitation.workspace.name,
@@ -1039,11 +1057,7 @@ def _send_phone_invitation_notification(invitation: WorkspaceInvitation) -> None
             source_service="workspaces",
             **target,
         )
-        stamped = timezone.now()
-        WorkspaceInvitation.objects.filter(pk=invitation.pk).update(
-            last_sent_at=stamped
-        )
-        invitation.last_sent_at = stamped
+        _stamp_sent(invitation, handed_off)
     except Exception:
         logger.exception(
             "failed to request phone invitation notification for %s", invitation.pk
@@ -1736,7 +1750,8 @@ def remove_member(*, member: WorkspaceMember, actor):
     locked.delete()
     # The trace "was removed here" (0.41) — read by access_states() so a
     # client can say "your access was closed" instead of "join us". Leaving
-    # on one's own leaves none.
+    # on one's own leaves none, and clears a trace an earlier removal left
+    # (the account came back since, so that removal is no longer its state).
     actor_id = getattr(actor, "pk", actor)
     if actor_id is not None and str(actor_id) != str(removed_user.pk):
         WorkspaceMemberRemoval.objects.update_or_create(
@@ -1747,6 +1762,10 @@ def remove_member(*, member: WorkspaceMember, actor):
                 "removed_at": timezone.now(),
             },
         )
+    else:
+        WorkspaceMemberRemoval.objects.filter(
+            workspace=workspace, user=removed_user
+        ).delete()
     # Transactional outbox: leaves iff this transaction commits. The
     # cross-service kick signal (spec §A4) — e.g. a rooms service
     # disconnects the user from an ongoing call.
@@ -3005,12 +3024,24 @@ def can_create_workspace(user) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def invitation_addressed_to(invitation: WorkspaceInvitation, user) -> bool:
+def _verified_email_of(user) -> str:
+    """The account's email, lower-cased, if the account VERIFIED it, else ""."""
+    if not getattr(user, "is_email_verified", False):
+        return ""
+    return (getattr(user, "email", "") or "").strip().lower()
+
+
+def invitation_addressed_to(
+    invitation: WorkspaceInvitation, user, *, by_token: bool = False
+) -> bool:
     """Whether *user* is the person *invitation* names.
 
-    Email anchor: the account's address, case-insensitively (the rule the
-    accept endpoint always had). Phone anchor: the account's VERIFIED phone
-    in E.164 — an unverified number on an account proves nothing.
+    Phone anchor: the account's VERIFIED phone in E.164 — an unverified
+    number on an account proves nothing. Email anchor, *by_token*: the
+    account's address, case-insensitively (the rule the token accept always
+    had — the link reached that mailbox). Email anchor without the token
+    (accept by id): the account's VERIFIED email, since an address typed
+    into an account is no proof of the mailbox.
     """
     from .phones import verified_phone_of
 
@@ -3018,16 +3049,23 @@ def invitation_addressed_to(invitation: WorkspaceInvitation, user) -> bool:
         return False
     if invitation.phone:
         return verified_phone_of(user) == invitation.phone
-    email = (getattr(user, "email", "") or "").lower()
+    if by_token:
+        email = (getattr(user, "email", "") or "").strip().lower()
+    else:
+        email = _verified_email_of(user)
     return bool(email) and email == invitation.email.lower()
 
 
 def invitations_addressed_to(user):
-    """Live invitations naming *user* by email or by verified phone."""
+    """Live invitations naming *user* by verified email or verified phone.
+
+    No token is involved here, so only an address the account proved
+    counts (see :func:`invitation_addressed_to`).
+    """
     from .phones import verified_phone_of
 
     anchors = models.Q(pk__in=[])
-    email = (getattr(user, "email", "") or "").strip()
+    email = _verified_email_of(user)
     if email:
         anchors |= models.Q(email__iexact=email)
     phone = verified_phone_of(user)
