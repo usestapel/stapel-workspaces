@@ -57,7 +57,7 @@ jobs:
       # from this package (or requested but absent there). Without this the
       # gate skips, which is the failure mode it exists to end.
       - name: Install stapel-notifications (test-only sibling for the letter catalog)
-        run: pip install --no-deps "stapel-notifications>=0.6.1"
+        run: pip install --no-deps "stapel-notifications>=0.32.0"
 
       - name: Tests with coverage
         run: |
@@ -149,7 +149,7 @@ jobs:
       # from this package (or requested but absent there). Without this the
       # gate skips, which is the failure mode it exists to end.
       - name: Install stapel-notifications (test-only sibling for the letter catalog)
-        run: pip install --no-deps "stapel-notifications>=0.6.1"
+        run: pip install --no-deps "stapel-notifications>=0.32.0"
 
       - name: Tests with coverage
         run: |
@@ -210,7 +210,7 @@ jobs:
         run: |
           pip install -e ".[all]" || pip install -e .
           pip install pytest pytest-django "stapel-tools>=0.84.0,<1" "psycopg[binary]>=3.1"
-          pip install --no-deps stapel-profiles "stapel-notifications>=0.6.1"
+          pip install --no-deps stapel-profiles "stapel-notifications>=0.32.0"
       - name: Tests on PostgreSQL (every marker)
         env:
           STAPEL_WORKSPACES_TEST_DATABASE: postgres

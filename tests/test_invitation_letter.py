@@ -319,14 +319,9 @@ def _requested_notification_types() -> set[str]:
 #: Each entry is a dated ask to stapel-notifications, not an exemption: the
 #: test below fails the day the installed catalog carries the type, so the
 #: entry is removed together with the gap it names. Until then a host routes
-#: it itself via ``STAPEL_NOTIFICATIONS["TYPES"]`` (MODULE.md, "Phone
-#: invitations").
-AWAITING_CATALOG = {
-    # 0.41 (2026-12): the SMS carrying a phone invitation's link — routing
-    # {"channels": ["sms"], "group": "system", "transactional": True} and
-    # the `notification.workspace.invitation.phone.sms` text.
-    "workspace.invitation.phone",
-}
+#: it itself via ``STAPEL_NOTIFICATIONS["TYPES"]``. Empty since 0.42:
+#: stapel-notifications 0.32.0 ships ``workspace.invitation.phone``.
+AWAITING_CATALOG: set[str] = set()
 
 
 class TestEveryWorkspaceLetterIsReachable:
@@ -388,3 +383,32 @@ def test_every_awaited_type_is_still_missing_from_the_catalog():
         f"stapel-notifications now carries {sorted(shipped)}: remove them from "
         "AWAITING_CATALOG"
     )
+
+
+@pytest.mark.django_db
+def test_the_phone_invitation_matches_the_built_in_sms_type(user, letters, caplog):
+    """stapel-notifications >= 0.32.0 ships ``workspace.invitation.phone``
+    (SMS to a raw number, transactional, a per-number budget). The request
+    this module makes must be the shape it renders: the number as the
+    target, the three variables its text uses, the link only inside the
+    variables — never in a log line of ours."""
+    import logging
+
+    keys = pytest.importorskip("stapel_notifications.translation_keys")
+
+    caplog.set_level(logging.DEBUG)
+    routing = notifications.get_routing("workspace.invitation.phone")
+    assert routing["channels"] == ["sms"] and routing["transactional"] is True
+    ws = services.create_workspace(user=user, name="Acme")
+    inv = services.create_invitation(
+        workspace=ws, phone="+79991234567", role=Role.MEMBER, invited_by=user,
+    )
+    (notification_type, kwargs), = letters
+    assert notification_type == "workspace.invitation.phone"
+    assert kwargs["phone"] == "+79991234567"
+    assert "email" not in kwargs and "user_id" not in kwargs
+    assert set(kwargs["variables"]) == {"workspace_name", "inviter_name", "accept_url"}
+    text = keys.NOTIFICATION_KEYS["notification.workspace.invitation.phone.sms"]
+    rendered = text.format(**kwargs["variables"])
+    assert "Acme" in rendered and inv.token in rendered
+    assert inv.token not in caplog.text
