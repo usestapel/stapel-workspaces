@@ -236,16 +236,45 @@ def test_a_soft_deleted_workspace_admits_nobody(matrix):
     assert permissions.members_holding(ws.id, "workspace.view", 50) == []
 
 
-def test_mfa_door_asks_exactly_the_members_the_single_path_asks(mfa_matrix, mfa_down):
+def test_mfa_door_asks_only_members_the_single_path_asks(mfa_matrix, mfa_down):
+    """While auth is down the batch stops at the first unanswered call
+    (everyone unverified stays out either way); it never asks about anyone
+    the single path would not ask about."""
     ws, people = mfa_matrix
     ids = [str(u.pk) for u in people.values()]
     mfa_down.clear()
     permissions.members_of(ws.id, ids)
-    batch_asked = sorted(mfa_down)
+    batch_asked = list(mfa_down)
     mfa_down.clear()
     _single_members(ws, ids)
-    assert batch_asked == sorted(mfa_down)
+    assert len(batch_asked) == 1
+    assert set(batch_asked) <= set(mfa_down)
     assert str(people["owner"].pk) not in batch_asked
+
+
+def test_mfa_door_asks_each_unverified_member_once_while_auth_answers(mfa_matrix):
+    ws, people = mfa_matrix
+    ids = [str(u.pk) for u in people.values()]
+    single_asked, batch_asked = [], []
+    function_registry._providers.pop(services.MFA_STATUS, None)
+    try:
+        sink = batch_asked
+        function_registry.register(
+            services.MFA_STATUS,
+            lambda p: sink.append(p["user_id"]) or {"has_strong_mfa": True},
+        )
+        expected = sorted(
+            str(m.user_id) for m in WorkspaceMember.objects.filter(
+                workspace=ws, mfa_compliant__isnull=True).active()
+        )
+        batch = permissions.members_of(ws.id, ids)
+        assert sorted(batch_asked) == expected
+        # Answers are stored: the single path now asks nobody, and agrees.
+        sink = single_asked
+        assert batch == _single_members(ws, ids)
+        assert single_asked == []
+    finally:
+        function_registry._providers.pop(services.MFA_STATUS, None)
 
 
 def test_an_mfa_no_from_auth_suspends_in_the_batch_as_in_the_single_path(matrix):

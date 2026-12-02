@@ -80,11 +80,13 @@ def get_membership(
 
 
 def _user_keys(user_ids) -> dict:
-    """``{canonical str(pk): id as the caller wrote it}`` for the valid ids.
+    """``{canonical str(pk): [every spelling the caller used]}`` for the valid ids.
 
     The canonical form is what ``str(member.user_id)`` gives back, whatever
     the user model's primary key is; an id the key field cannot hold is
-    nobody, as it is for :func:`get_membership`.
+    nobody, as it is for :func:`get_membership`. One user named twice
+    (``"ab…"`` and ``"AB…"``, a str and a UUID) keeps both spellings, so
+    each gets the answer the single path gives it.
     """
     from django.core.exceptions import ValidationError
 
@@ -99,7 +101,9 @@ def _user_keys(user_ids) -> dict:
             continue
         if value is None:
             continue
-        keys.setdefault(str(value), raw)
+        spellings = keys.setdefault(str(value), [])
+        if raw not in spellings:
+            spellings.append(raw)
     return keys
 
 
@@ -133,11 +137,10 @@ def _admitted_members(workspace_id, user_ids, *, roles=None) -> dict:
     except (ValidationError, ValueError, TypeError):
         # A workspace id the column cannot hold names no workspace.
         return {}
-    from .services import mfa_admission_blocked
+    from .services import _mfa_admission_door
 
-    return {
-        str(m.user_id): m for m in rows if not mfa_admission_blocked(m)
-    }
+    blocked = _mfa_admission_door()
+    return {str(m.user_id): m for m in rows if not blocked(m)}
 
 
 def _roles_holding(capability: str) -> list[str]:
@@ -157,11 +160,12 @@ def _roles_holding(capability: str) -> list[str]:
 def members_of(workspace_id, user_ids) -> set:
     """The subset of *user_ids* :func:`get_membership` admits to *workspace_id*.
 
-    Returned as the ids were given (strings in, the same strings out). One
-    query however many ids — the fan-out form of "is this user a member".
+    Returned as the ids were given (strings in, the same strings out; every
+    spelling of an admitted user). One query however many ids — the
+    fan-out form of "is this user a member".
     """
     keys = _user_keys(user_ids)
-    return {keys[k] for k in _admitted_members(workspace_id, keys)}
+    return {raw for k in _admitted_members(workspace_id, keys) for raw in keys[k]}
 
 
 def holders_of(workspace_id, capability: str, user_ids) -> set:
@@ -174,7 +178,11 @@ def holders_of(workspace_id, capability: str, user_ids) -> set:
     if not roles:
         return set()
     keys = _user_keys(user_ids)
-    return {keys[k] for k in _admitted_members(workspace_id, keys, roles=roles)}
+    return {
+        raw
+        for k in _admitted_members(workspace_id, keys, roles=roles)
+        for raw in keys[k]
+    }
 
 
 def members_holding(workspace_id, capability: str, limit: int) -> list[str]:
@@ -183,7 +191,9 @@ def members_holding(workspace_id, capability: str, limit: int) -> list[str]:
     Every id passes :func:`has_capability`. Ordered by when the membership
     was created (oldest first, then id), so a picker shows a stable list.
     One query when the MFA door turns nobody away; each further window is
-    another query, never one per member.
+    another query, never one per member. Windows continue after the last
+    row seen (keyset), not at an offset: the door suspends a member auth
+    says has no second factor, which would shift an offset past a holder.
     """
     try:
         limit = int(limit)
@@ -193,11 +203,13 @@ def members_holding(workspace_id, capability: str, limit: int) -> list[str]:
     if limit <= 0 or not roles or not workspace_id:
         return []
     from django.core.exceptions import ValidationError
+    from django.db.models import Q
 
-    from .services import mfa_admission_blocked
+    from .services import _mfa_admission_door
 
+    blocked = _mfa_admission_door()
     found: list[str] = []
-    offset = 0
+    after = None
     while len(found) < limit:
         try:
             qs = (
@@ -210,14 +222,19 @@ def members_holding(workspace_id, capability: str, limit: int) -> list[str]:
                 .select_related("workspace")
                 .order_by("invited_at", "pk")
             )
-            window = list(qs[offset:offset + limit])
+            if after is not None:
+                qs = qs.filter(
+                    Q(invited_at__gt=after.invited_at)
+                    | Q(invited_at=after.invited_at, pk__gt=after.pk)
+                )
+            window = list(qs[:limit])
         except (ValidationError, ValueError, TypeError):
             return []
         if not window:
             break
-        offset += len(window)
+        after = window[-1]
         for member in window:
-            if not mfa_admission_blocked(member):
+            if not blocked(member):
                 found.append(str(member.user_id))
                 if len(found) == limit:
                     break

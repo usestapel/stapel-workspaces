@@ -246,11 +246,30 @@ def _capability_answer(member, capability: str, connectors_allowed: bool) -> dic
 
 
 def _batch_ids(payload: dict) -> list:
-    """The requested user ids, de-duplicated, in the order given."""
+    """The requested user ids, de-duplicated, in the order given.
+
+    The ceiling is enforced here as well as in the schema: a host may switch
+    payload validation off (``STAPEL_COMM["VALIDATE_SCHEMAS"]``), and the
+    bound on the work one call can ask for is not a schema nicety.
+    """
+    raw_ids = payload.get("user_ids") or []
+    if len(raw_ids) > BATCH_MAX_IDS:
+        raise ValueError(
+            f"user_ids: at most {BATCH_MAX_IDS} ids per call, got {len(raw_ids)}"
+        )
     seen: dict = {}
-    for raw in payload.get("user_ids") or []:
+    for raw in raw_ids:
         seen.setdefault(str(raw), None)
     return list(seen)
+
+
+def _canonical_of(ids: list) -> dict:
+    """``{id as given: canonical user id}`` for every valid id."""
+    from .permissions import _user_keys
+
+    return {
+        raw: key for key, spellings in _user_keys(ids).items() for raw in spellings
+    }
 
 
 def check_memberships(payload: dict) -> dict:
@@ -268,13 +287,13 @@ def check_memberships(payload: dict) -> dict:
     given. A constant number of queries (see
     :func:`permissions._admitted_members` for the MFA door's one exception).
     """
-    from .permissions import _user_keys, _admitted_members
+    from .permissions import _admitted_members
     from .services import connectors_allowed_for
 
     workspace_id = payload["workspace_id"]
     ids = _batch_ids(payload)
     admitted = _admitted_members(workspace_id, ids)
-    canonical = {raw: key for key, raw in _user_keys(ids).items()}
+    canonical = _canonical_of(ids)
     connectors = _batch_connectors(workspace_id, admitted, connectors_allowed_for)
     return {
         "workspace_id": str(workspace_id),
@@ -303,14 +322,14 @@ def check_capabilities(payload: dict) -> dict:
     that user, plus ``user_id`` (``role`` included for a member who lacks the
     capability, as there).
     """
-    from .permissions import _user_keys, _admitted_members
+    from .permissions import _admitted_members
     from .services import connectors_allowed_for
 
     workspace_id = payload["workspace_id"]
     capability = payload["capability"]
     ids = _batch_ids(payload)
     admitted = _admitted_members(workspace_id, ids)
-    canonical = {raw: key for key, raw in _user_keys(ids).items()}
+    canonical = _canonical_of(ids)
     connectors = _batch_connectors(workspace_id, admitted, connectors_allowed_for)
     return {
         "workspace_id": str(workspace_id),

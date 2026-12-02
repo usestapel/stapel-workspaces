@@ -2826,6 +2826,34 @@ def mfa_admission_blocked(member: WorkspaceMember) -> bool:
     return verify_member_mfa(member) is not True
 
 
+def _mfa_admission_door():
+    """:func:`mfa_admission_blocked` for one batch of members.
+
+    Same verdict per member, with one difference that only ever says no:
+    once ``auth.mfa_status`` could not be reached, the rest of the batch is
+    not asked — every unverified member is kept out, which is what asking
+    would have answered while auth is down. Without it, one batch of 1000
+    never-confirmed members during an auth outage was 1000 calls, each
+    waiting out its timeout.
+    """
+    unreachable = False
+
+    def blocked(member: WorkspaceMember) -> bool:
+        nonlocal unreachable
+        if member.mfa_compliant:
+            return False
+        if not security_settings_for(member.workspace).require_mfa:
+            return False
+        if unreachable:
+            return True
+        answer = verify_member_mfa(member)
+        if answer is None:
+            unreachable = True
+        return answer is not True
+
+    return blocked
+
+
 def lift_no_mfa_suspensions(workspace: Workspace) -> int:
     """Lift every ``no_mfa`` suspension when require_mfa flips off.
 
