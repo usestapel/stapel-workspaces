@@ -1,6 +1,6 @@
 # Errors — English
 
-`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
+`83` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
 
 | Code | Status | Params | Remediation | Text |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@
 | `error.402.entitlement_required` | 402 | — | `fix_input` | The workspace owner's plan does not include this feature |
 | `error.402.member_limit_reached` | 402 | `limit` | `fix_input` | The workspace member limit ({limit}) has been reached |
 | `error.402.payment_required` | 402 | — | `retry` | Payment required |
+| `error.403.delegation_scope` | 403 | — | `bug` | This delegated access does not cover this request |
 | `error.403.forbidden` | 403 | — | `retry` | You do not have permission to perform this action |
 | `error.403.forbidden_workspace` | 403 | — | `contact_support` | You do not have access to this workspace |
 | `error.403.last_owner_cannot_be_removed` | 403 | — | `fix_input` | The last owner cannot be removed; transfer ownership first |

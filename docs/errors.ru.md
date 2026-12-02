@@ -1,6 +1,6 @@
 # Errors — Русский
 
-`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
+`83` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
 
 | Код | Статус | Параметры | Действие | Текст |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@
 | `error.402.entitlement_required` | 402 | — | `fix_input` | Тариф владельца рабочего пространства не включает эту возможность |
 | `error.402.member_limit_reached` | 402 | `limit` | `fix_input` | Достигнут лимит участников рабочего пространства ({limit}) |
 | `error.402.payment_required` | 402 | — | `retry` | Требуется оплата |
+| `error.403.delegation_scope` | 403 | — | `bug` | Делегированный доступ не распространяется на этот запрос |
 | `error.403.forbidden` | 403 | — | `retry` | У вас нет прав для выполнения этого действия |
 | `error.403.forbidden_workspace` | 403 | — | `contact_support` | У вас нет доступа к этому рабочему пространству |
 | `error.403.last_owner_cannot_be_removed` | 403 | — | `fix_input` | Нельзя удалить последнего владельца; сначала передайте права владения |

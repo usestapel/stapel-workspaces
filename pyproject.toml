@@ -50,7 +50,11 @@ dependencies = [
     # whose provider bridge decides what already answers for a section
     # (`gdpr.W012`, `gdpr.E011`) — what keeps one erasure part to one receipt
     # in a service that installs this app.
-    "stapel-core>=0.99.2,<1.0",
+    # 0.100.0 floor: stapel_core.django.jwt.delegation.is_read_only — the
+    # list's landing write and the detail read's recency stamp skip a
+    # delegated (read-only) token; and the committed contract carries the
+    # error code that release adds.
+    "stapel-core>=0.100.0,<1.0",
     # Phone invitation anchors are normalised to E.164 exactly the way
     # stapel-auth normalises the phone it verifies (stapel_workspaces.phones).
     "phonenumbers>=8.13",

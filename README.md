@@ -30,7 +30,7 @@ pip install stapel-workspaces
 | Config axes | 1 |
 | Usage surface | 84 |
 | Extension points | 6 |
-| Error codes | 82 |
+| Error codes | 83 |
 | Fleet dependencies | [`stapel-auth`](https://github.com/usestapel/stapel-auth) (optional) · [`stapel-billing`](https://github.com/usestapel/stapel-billing) (optional) · [`stapel-core`](https://github.com/usestapel/stapel-core) · [`stapel-notifications`](https://github.com/usestapel/stapel-notifications) (optional) · [`stapel-profiles`](https://github.com/usestapel/stapel-profiles) (optional) |
 
 ## Documentation

@@ -1,10 +1,12 @@
 # Changelog
 
-## [Unreleased] — 0.42.0
+## [0.42.0] — 2026-12-02
 
 Minor, no migration, no consumer edit required: a 0.41 host that sets
 nothing sees every workspace allowing connectors and the same verdicts as
-before; every wire change is an added field.
+before; every wire change is an added field. Floor `stapel-core>=0.100.0`
+(delegated tokens, `error.403.delegation_scope` in the regenerated
+contract).
 
 ### Added — batch membership answers (for fan-out)
 
@@ -18,11 +20,33 @@ before; every wire change is an added field.
   single path does). `scope.members_among` / `scope.holders_among` and the
   `WorkspaceScope` methods of the same names, plus
   `WorkspaceScope.members_holding` in stapel-posts' shape.
+- One user named by several spellings (case, `str` vs `UUID`) gets the
+  single path's answer for every spelling: `members_of` / `holders_of`
+  return them all, and each batch Function result is answered.
+- `members_holding` continues after the last row seen (not by offset), so a
+  member the MFA door suspends mid-scan cannot make it skip a holder.
+- The MFA door in a batch stops asking `auth.mfa_status` after the first
+  call that cannot reach it (the rest stay out, as they would have): a
+  1000-id batch during an auth outage is one failed call, not 1000.
 - comm Functions `workspaces.check_memberships` and
-  `workspaces.check_capabilities` (`user_ids`, at most 1000): each result is
-  the single Function's answer plus `user_id`.
+  `workspaces.check_capabilities` (`user_ids`, at most 1000, enforced by the
+  provider as well as the payload schema a host can switch off): each
+  result is the single Function's answer plus `user_id`.
 - `workspaces.check_capability` reads the membership once (it read it
   twice for a member lacking the capability).
+
+### Changed — reads under a delegated token write nothing
+
+A request admitted with a stapel-core delegated token (read-only, on behalf
+of a user) is detected with `stapel_core.django.jwt.delegation.is_read_only`
+— the token decides, no request parameter does:
+
+- `GET /` skips the `ENSURE_LANDING_ON_LIST` landing: a principal with no
+  membership gets an empty list and no workspace is created for it.
+- `GET /<id>/` skips the `last_accessed_at` recency stamp.
+
+No other GET of this module writes (every list/detail/preview/lookup path
+was checked).
 
 ### Added — per-workspace connectors switch
 
@@ -53,21 +77,6 @@ before; every wire change is an added field.
   the same process does not route `workspace.invitation.phone` (below
   0.32.0 and no host `TYPES` entry), so every invitation SMS would be
   dropped.
-
-### Fixed — review before release
-
-- Batch answers: one user named by several spellings (case, `str` vs
-  `UUID`) got the single path's answer only for the first spelling; every
-  spelling now does (`members_of` / `holders_of` return them all, each
-  batch Function result is answered).
-- `members_holding` paged by offset while the MFA door could suspend a
-  member mid-scan, skipping a holder; it now continues after the last row
-  seen.
-- The MFA door in a batch stops asking `auth.mfa_status` after the first
-  call that cannot reach it (the rest stay out, as they would have), so a
-  1000-id batch during an auth outage is one failed call, not 1000.
-- The 1000-id ceiling of the batch Functions is enforced by the provider
-  too, not only by the payload schema a host can switch off.
 
 ## [0.41.0] — 2026-12-02
 

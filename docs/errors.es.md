@@ -1,6 +1,6 @@
 # Errors — Español
 
-`82` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
+`83` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
 
 | Código | Estado | Parámetros | Acción | Texto |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@
 | `error.402.entitlement_required` | 402 | — | `fix_input` | El plan del propietario del espacio de trabajo no incluye esta función |
 | `error.402.member_limit_reached` | 402 | `limit` | `fix_input` | Se ha alcanzado el límite de miembros del espacio de trabajo ({limit}) |
 | `error.402.payment_required` | 402 | — | `retry` | Se requiere pago |
+| `error.403.delegation_scope` | 403 | — | `bug` | El acceso delegado no cubre esta solicitud |
 | `error.403.forbidden` | 403 | — | `retry` | No tienes permiso para realizar esta acción |
 | `error.403.forbidden_workspace` | 403 | — | `contact_support` | No tienes acceso a este espacio de trabajo |
 | `error.403.last_owner_cannot_be_removed` | 403 | — | `fix_input` | El último propietario no se puede eliminar; primero transfiere la propiedad |

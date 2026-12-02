@@ -56,6 +56,7 @@ from stapel_core.django.api.permissions import (
     IsStaffUser,
 )
 from stapel_core.django.api.views import SerializerSeamMixin
+from stapel_core.django.jwt.delegation import is_read_only
 from stapel_core.django.openapi.schemas import StapelErrorSerializer
 from stapel_core.django.workspaces import invalidate_membership_cache
 from stapel_core.signals import workspace_member_changed
@@ -587,7 +588,7 @@ def _invitation_terminal_error(inv: WorkspaceInvitation):
     return None
 
 
-def _ensure_landing_before_list(user) -> None:
+def _ensure_landing_before_list(request) -> None:
     """Apply the street landing policy before a fresh account's first list.
 
     Only with ``ENSURE_LANDING_ON_LIST`` on, and only for an account that
@@ -595,11 +596,18 @@ def _ensure_landing_before_list(user) -> None:
     account is one the ``user.registered`` subscriber has not reached yet.
     Without this, a client that reads the list right after signup gets an
     empty list and concludes the account has no workspace.
+
+    Never under a delegated token: it speaks for the user read-only, so the
+    read must not create anything on their behalf. The token decides, not a
+    request parameter.
     """
     from .conf import ensure_landing_on_list
 
     if not ensure_landing_on_list():
         return
+    if is_read_only(request):
+        return
+    user = request.user
     if WorkspaceMember.objects.filter(user=user).exists():
         return
     services.resolve_landing_workspace(user, origin="street")
@@ -623,7 +631,7 @@ class WorkspaceListCreateView(BillingSeamMixin, SerializerSeamsMixin, APIView):
 
     @extend_schema(responses={200: WorkspaceListResponseSerializer})
     def get(self, request):  # noqa: R007
-        _ensure_landing_before_list(request.user)
+        _ensure_landing_before_list(request)
         # Suspended memberships are excluded: suspension closes access to
         # the org entirely (spec §C3) — the workspace disappears from the
         # member's own list until the suspension lifts.
@@ -834,8 +842,10 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
         ws, membership, err = self._resolve(request, workspace_id)
         if err:
             return err
-        membership.last_accessed_at = timezone.now()
-        membership.save(update_fields=["last_accessed_at"])
+        # Recency telemetry is a write; a delegated (read-only) token skips it.
+        if not is_read_only(request):
+            membership.last_accessed_at = timezone.now()
+            membership.save(update_fields=["last_accessed_at"])
         return StapelResponse(
             self.get_response_serializer_class()(
                 _workspace_to_dto(
