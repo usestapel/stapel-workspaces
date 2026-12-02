@@ -187,7 +187,8 @@ questions so the swap holds no membership rules of its own:
   `stapel-create-project` emits the providers built on it.
 - Batch forms (0.42), for fan-out: `members_among(user_ids, workspace_id)`
   and `holders_among(user_ids, workspace_id, capability)` (module functions
-  and mixin methods; ids come back as given), and
+  and mixin methods; ids come back as given — every spelling of one user,
+  so `"ab…"`, `"AB…"` and a `UUID` each get the single path's answer), and
   `WorkspaceScope.members_holding(scope_key, capability, limit)` (stapel-posts'
   method name and shape). Underneath, `permissions.members_of(workspace_id,
   user_ids)`, `permissions.holders_of(workspace_id, capability, user_ids)`,
@@ -196,7 +197,10 @@ questions so the swap holds no membership rules of its own:
   door, the effective role registry with host overlays) in one query
   however many ids. The one exception is the MFA door itself: a member of a
   `require_mfa` workspace whose factor was never confirmed is asked about
-  (`auth.mfa_status`, the answer stored), exactly as the single path asks.
+  (`auth.mfa_status`, the answer stored), as the single path asks — except
+  that once auth cannot be reached the rest of that batch is not asked and
+  stays out (what asking would have answered), so one batch costs at most
+  one failed call during an auth outage.
   A chat provider maps `scope_members` → `members_among` and
   `capability_holders` → `holders_among`.
 
@@ -299,7 +303,7 @@ twin. Both run one idempotent body, so a deployment running both makes one works
 |---|---|---|---|
 | `workspaces.check_membership` (`CHECK_MEMBERSHIP`) | `{"workspace_id": uuid-str, "user_id": uuid-str}` | `{"is_member": bool, "role": str \| null, "capabilities": [str], "connectors_allowed": bool}` | Only *accepted*, *non-suspended* memberships count. Mirrors the internal HTTP endpoint (`InternalMembershipView`). Call via `stapel_core.comm.call` — never import this app |
 | `workspaces.check_capability` (`CHECK_CAPABILITY`) | `{"workspace_id", "user_id", "capability"}` | `{"allowed": bool, "role": str \| null, "connectors_allowed": bool}` | `role` is reported for a member who lacks the capability |
-| `workspaces.check_memberships` (`CHECK_MEMBERSHIPS`, 0.42) | `{"workspace_id", "user_ids": [uuid-str] (<= 1000)}` | `{"workspace_id", "connectors_allowed", "results": [{"user_id", ...check_membership answer}]}` | Batch form, one result per distinct id in the order given, a constant number of queries |
+| `workspaces.check_memberships` (`CHECK_MEMBERSHIPS`, 0.42) | `{"workspace_id", "user_ids": [uuid-str] (<= 1000)}` | `{"workspace_id", "connectors_allowed", "results": [{"user_id", ...check_membership answer}]}` | Batch form, one result per distinct id in the order given, a constant number of queries; more than 1000 ids is refused by the provider itself, schema validation on or off |
 | `workspaces.check_capabilities` (`CHECK_CAPABILITIES`, 0.42) | `{"workspace_id", "user_ids", "capability"}` | `{"workspace_id", "capability", "connectors_allowed", "results": [{"user_id", ...check_capability answer}]}` | Batch form, same rules |
 | `workspaces.user_workspaces` (`USER_WORKSPACES`, 0.42) | `{"user_id"}` | `{"workspaces": [{"id", "name", "type", "connectors_allowed"}]}` | What `GET /` lists for that user (same query, `services.user_workspace_memberships`), read-only — for a consent screen rendered by another service |
 | `workspaces.check_mandate` (`CHECK_MANDATE`) | `{"user_id"}` | `{"has_mandate": bool}` | Workspace-agnostic; no `connectors_allowed` (no workspace to read it from) |

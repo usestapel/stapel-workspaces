@@ -49,6 +49,25 @@ before; every wire change is an added field.
   needed (CI's test-only sibling floor is `>=0.32.0`). A user model without
   a phone column no longer drops the SMS (the lookup for a verified
   account is skipped and the number alone is the address).
+- System check `stapel_workspaces.W003`: stapel-notifications mounted in
+  the same process does not route `workspace.invitation.phone` (below
+  0.32.0 and no host `TYPES` entry), so every invitation SMS would be
+  dropped.
+
+### Fixed — review before release
+
+- Batch answers: one user named by several spellings (case, `str` vs
+  `UUID`) got the single path's answer only for the first spelling; every
+  spelling now does (`members_of` / `holders_of` return them all, each
+  batch Function result is answered).
+- `members_holding` paged by offset while the MFA door could suspend a
+  member mid-scan, skipping a holder; it now continues after the last row
+  seen.
+- The MFA door in a batch stops asking `auth.mfa_status` after the first
+  call that cannot reach it (the rest stay out, as they would have), so a
+  1000-id batch during an auth outage is one failed call, not 1000.
+- The 1000-id ceiling of the batch Functions is enforced by the provider
+  too, not only by the payload schema a host can switch off.
 
 ## [0.41.0] — 2026-12-02
 
