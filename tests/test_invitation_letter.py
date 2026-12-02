@@ -412,3 +412,26 @@ def test_the_phone_invitation_matches_the_built_in_sms_type(user, letters, caplo
     rendered = text.format(**kwargs["variables"])
     assert "Acme" in rendered and inv.token in rendered
     assert inv.token not in caplog.text
+
+
+def test_a_co_mounted_catalog_without_the_phone_type_is_reported(monkeypatch):
+    """stapel-notifications below 0.32.0 does not route the phone
+    invitation: mounted in the same process without a host registration,
+    every SMS would be dropped by the catalog. Boot says so."""
+    from django.apps import apps
+
+    from stapel_workspaces import checks as ws_checks
+
+    monkeypatch.setattr(
+        apps, "is_installed",
+        lambda name: name == "stapel_notifications" or apps.app_configs.get(name) is not None,
+    )
+    assert [m.id for m in ws_checks.check_phone_invitation_routed(None)] == []
+    real = notifications.get_routing
+    monkeypatch.setattr(
+        notifications, "get_routing",
+        lambda t: None if t == "workspace.invitation.phone" else real(t),
+    )
+    found = ws_checks.check_phone_invitation_routed(None)
+    assert [m.id for m in found] == ["stapel_workspaces.W003"]
+    assert "0.32.0" in found[0].hint

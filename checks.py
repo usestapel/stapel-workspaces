@@ -331,6 +331,38 @@ _ENTRY_HOOKS = (
 
 
 @checks.register(checks.Tags.compatibility)
+def check_phone_invitation_routed(app_configs, **kwargs):
+    """W: a co-mounted notifications catalog does not route the phone invitation.
+
+    stapel-notifications ships ``workspace.invitation.phone`` from 0.32.0.
+    An older one mounted in this process, with no host
+    ``STAPEL_NOTIFICATIONS["TYPES"]`` entry, drops every invitation SMS
+    while the invitation itself is created. Only the in-process case can be
+    seen from here; a notifications service elsewhere is its own deploy.
+    """
+    from django.apps import apps
+
+    if not apps.is_installed("stapel_notifications"):
+        return []
+    try:
+        from stapel_notifications.routing import get_routing
+    except ImportError:
+        return []
+    from .services import NOTIFICATION_INVITATION_PHONE
+
+    if get_routing(NOTIFICATION_INVITATION_PHONE):
+        return []
+    return [checks.Warning(
+        f"stapel-notifications does not route '{NOTIFICATION_INVITATION_PHONE}': "
+        "phone invitations are created but their SMS is never sent.",
+        hint="Upgrade stapel-notifications to >= 0.32.0, or register the type "
+             "in STAPEL_NOTIFICATIONS['TYPES'] ({'channels': ['sms'], "
+             "'group': 'system', 'transactional': True}).",
+        id="stapel_workspaces.W003",
+    )]
+
+
+@checks.register(checks.Tags.compatibility)
 def check_entry_hooks(app_configs, **kwargs):
     """E: a configured membership-entry hook must resolve to a callable.
 
