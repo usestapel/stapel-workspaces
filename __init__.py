@@ -28,6 +28,8 @@ comm Function providers (``stapel_workspaces.functions``):
 - ``check_membership`` — the provider itself.
 - ``CHECK_CAPABILITY`` / ``check_capability`` — the
   ``workspaces.check_capability`` Function (mandate model, 0.6).
+- ``CHECK_MEMBERSHIPS`` / ``CHECK_CAPABILITIES`` — their batch forms, and
+  ``USER_WORKSPACES`` — a user's workspaces with the connectors switch (0.42).
 
 Mandate model (``stapel_workspaces.capabilities`` / ``.permissions``):
 - ``effective_roles`` — builtin roles + ``STAPEL_WORKSPACES["ROLES"]``
@@ -36,6 +38,12 @@ Mandate model (``stapel_workspaces.capabilities`` / ``.permissions``):
   (wildcards ``"*"`` / ``"prefix.*"`` supported).
 - ``has_capability`` / ``require_capability`` — in-service checks against a
   user's accepted membership.
+- ``members_of(workspace_id, user_ids)`` / ``holders_of(workspace_id,
+  capability, user_ids)`` / ``members_holding(workspace_id, capability,
+  limit)`` — the batch forms (0.42), same rules, a constant number of
+  queries.
+- ``connectors_allowed_for`` — a workspace's
+  ``settings.security.connectors_allowed`` (absent = true, 0.42).
 - ``is_guest`` / ``has_active_mandate`` — the canonical guest predicate
   (mandate-model vardict 2026-08-03): a guest is "authenticated but holds
   no active mandate anywhere", a STATE, not a role. Workspace-agnostic on
@@ -92,6 +100,13 @@ _EXPORTS = {
     "role_has_capability": ".capabilities",
     "has_capability": ".permissions",
     "require_capability": ".permissions",
+    "members_of": ".permissions",
+    "holders_of": ".permissions",
+    "members_holding": ".permissions",
+    "connectors_allowed_for": ".services",
+    "CHECK_MEMBERSHIPS": ".functions",
+    "CHECK_CAPABILITIES": ".functions",
+    "USER_WORKSPACES": ".functions",
     "is_guest": ".permissions",
     "has_active_mandate": ".permissions",
     "check_org_entitlement": ".entitlements",

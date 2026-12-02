@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspaces.user_workspaces",
+  "description": "The workspaces the public list shows this user (active memberships in live workspaces, same order), each with its connectors switch. Read-only. Returns {workspaces: [{id, name, type, connectors_allowed: bool}]}; a workspace with the switch off is listed, flagged.",
+  "type": "object",
+  "required": ["user_id"],
+  "properties": {
+    "user_id": { "type": "string", "format": "uuid" }
+  },
+  "additionalProperties": false
+}

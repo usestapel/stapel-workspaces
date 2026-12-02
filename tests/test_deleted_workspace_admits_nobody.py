@@ -28,4 +28,5 @@ def test_deleted_workspace_admits_nobody(user):
         "workspaces.check_membership",
         {"workspace_id": str(ws.id), "user_id": str(user.pk)},
     )
-    assert answer == {"is_member": False, "role": None, "capabilities": []}
+    assert answer == {"is_member": False, "role": None, "capabilities": [],
+                      "connectors_allowed": True}

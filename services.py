@@ -8,6 +8,7 @@ from secrets import token_urlsafe
 
 import requests
 from django.conf import settings
+from django.core.exceptions import FieldError, ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 from django.utils.text import slugify
@@ -1040,11 +1041,16 @@ def _send_phone_invitation_notification(invitation: WorkspaceInvitation) -> None
         from stapel_core.notifications import request_notification
 
         target = {"phone": invitation.phone}
-        invitee = (
-            get_user_model()
-            .objects.filter(phone=invitation.phone, is_phone_verified=True)
-            .first()
-        )
+        try:
+            invitee = (
+                get_user_model()
+                .objects.filter(phone=invitation.phone, is_phone_verified=True)
+                .first()
+            )
+        except FieldError:
+            # A user model without a verified phone: the number alone is
+            # the address, which is all the built-in type needs.
+            invitee = None
         if invitee is not None:
             target["user_id"] = str(invitee.pk)
         handed_off = request_notification(
@@ -1908,6 +1914,74 @@ def merge_settings_patch(current: dict | None, patch: dict) -> dict:
 def security_settings_for(workspace: Workspace) -> WorkspaceSecuritySettings:
     """Typed view of ``Workspace.settings["security"]`` (safe defaults)."""
     return WorkspaceSecuritySettings.from_settings(workspace.settings)
+
+
+def record_security_settings_change(*, workspace: Workspace, actor, before, after) -> dict:
+    """Journal a change of ``settings.security``: ``{key: [before, after]}``.
+
+    *before* / *after* are the stored blocks (``None`` when absent); a key
+    missing on one side is ``None`` there. Nothing is emitted and nothing is
+    revoked — the line is the record. Returns the changed keys.
+    """
+    before = before if isinstance(before, dict) else {}
+    after = after if isinstance(after, dict) else {}
+    changed = {
+        key: [before.get(key), after.get(key)]
+        for key in sorted(set(before) | set(after))
+        if before.get(key) != after.get(key)
+    }
+    if changed:
+        record_audit(
+            workspace=workspace,
+            action=AuditAction.SECURITY_SETTINGS_CHANGED,
+            actor=actor,
+            changed=changed,
+        )
+    return changed
+
+
+def user_workspace_memberships(user_id) -> list:
+    """The memberships behind a user's own workspace list (``GET /``).
+
+    Active (accepted, not suspended) in a workspace that is not soft-deleted,
+    most recently accessed first — one query, ``workspace`` joined. The list
+    endpoint and ``workspaces.user_workspaces`` both read it, so the two can
+    never list different workspaces.
+    """
+    if not user_id:
+        return []
+    try:
+        rows = list(
+            WorkspaceMember.objects.active()
+            .filter(user_id=user_id, workspace__deleted_at__isnull=True)
+            .select_related("workspace")
+            .order_by("-last_accessed_at", "-invited_at")
+        )
+    except (ValueError, TypeError, ValidationError):
+        return []
+    return rows
+
+
+def connectors_allowed_for(workspace) -> bool:
+    """The workspace's ``settings.security.connectors_allowed``, resolved.
+
+    Takes a :class:`Workspace` (no query) or an id (one query). An id that
+    names no live workspace answers ``True``: there is no switch to read, and
+    every answer that carries this field for such an id is already a
+    non-member verdict.
+    """
+    if isinstance(workspace, Workspace):
+        return security_settings_for(workspace).connectors_allowed
+    try:
+        found = (
+            Workspace.objects.filter(id=workspace, deleted_at__isnull=True)
+            .values_list("settings", flat=True)
+            .first()
+        )
+    except (ValueError, TypeError, ValidationError):
+        return True
+    # No row (or a row without settings) parses to the default: true.
+    return WorkspaceSecuritySettings.from_settings(found).connectors_allowed
 
 
 #: Namespace for the derived provisioning operation id — retrying the same

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workspaces.check_capabilities",
+  "description": "Batch form of workspaces.check_capability: many users, one workspace, one capability, a constant number of queries. Returns {workspace_id, capability, connectors_allowed: bool, results: [{user_id, allowed, role, connectors_allowed}]} — each result is exactly the single answer for that user plus user_id, one per distinct id, in the order given.",
+  "type": "object",
+  "required": ["workspace_id", "user_ids", "capability"],
+  "properties": {
+    "workspace_id": { "type": "string", "format": "uuid" },
+    "user_ids": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "maxItems": 1000
+    },
+    "capability": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

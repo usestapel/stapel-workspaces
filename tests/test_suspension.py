@@ -129,7 +129,8 @@ class TestSuspendedMembershipDoesNotCount:
             "workspaces.check_membership",
             {"workspace_id": str(ws.id), "user_id": str(other_user.pk)},
         )
-        assert result == {"is_member": False, "role": None, "capabilities": []}
+        assert result == {"is_member": False, "role": None, "capabilities": [],
+                          "connectors_allowed": True}
 
         result = call(
             "workspaces.check_capability",
@@ -139,7 +140,7 @@ class TestSuspendedMembershipDoesNotCount:
                 "capability": "workspace.view",
             },
         )
-        assert result == {"allowed": False, "role": None}
+        assert result == {"allowed": False, "role": None, "connectors_allowed": True}
 
     def test_internal_http_membership_404_for_suspended(
         self, api_client, user, other_user

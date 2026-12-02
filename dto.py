@@ -52,6 +52,7 @@ class WorkspaceResponse:
         mfa_enforcement: State of the security.require_mfa policy — present on the single-workspace responses (GET/PATCH detail) when the policy is on, null otherwise. The settings block says what was asked for; this says what actually holds, so an administrator who switched MFA on is not told "done" while half the organization was never checked.
         can_delete: Whether THIS caller may delete THIS workspace right now. The ANSWER, not the inputs: a client deriving it from my_role alone draws a delete button on the instance's default workspace and on a personal workspace the next sign-in re-mints — both of which the endpoint refuses, which is the "button that leads to a refusal" defect. Same shape and same reason as can_create_workspace on the list response. Example: false
         delete_blocked_reason: The error code the DELETE would return, or "" when can_delete is true. The CODE rather than a sentence, so the client renders the refusal in the caller's own language through the error map it already ships. Server verdict and screen explanation are ONE evaluation (services.deletion_block_reason), so a screen cannot promise what the endpoint denies. Example: "error.409.workspace_is_instance_default"
+        connectors_allowed: The workspace's settings.security.connectors_allowed switch, resolved (absent = true): whether requests a connected third-party application makes on a member's behalf count as that member here. A workspace with it off is still listed. Example: true
     """
 
     id: UUID
@@ -71,6 +72,7 @@ class WorkspaceResponse:
     mfa_enforcement: Optional[MFAEnforcementStatus] = None
     can_delete: bool = False
     delete_blocked_reason: str = ""
+    connectors_allowed: bool = True
 
 
 @dataclass
@@ -171,6 +173,44 @@ class MemberResponse:
     display_name: Optional[str] = None
     mfa_compliant: Optional[bool] = None
     is_self: bool = False
+
+
+@dataclass
+class InternalMembershipResponse(MemberResponse):
+    """Workspace member, as the service-to-service membership read reports it.
+
+    The serializer reads a class's own docstring only, so the member fields
+    are described again here (keep in step with MemberResponse).
+
+    Attributes:
+        id: Membership UUID. Example: 0192f1a4-8d2e-7c1b-a3f5-6b7c8d9e0f1a
+        workspace_id: Workspace UUID. Example: 0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d
+        user_id: User UUID. Example: 3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+        email: User email (best-effort, from JWT claim cache). Example: alice@example.com
+        role: owner / admin / member / viewer. Example: admin
+        invited_at: ISO 8601 invite timestamp. Example: 2026-05-20T10:00:00Z
+        accepted_at: ISO 8601 acceptance timestamp; null while pending. Example: 2026-05-21T09:15:00Z
+        last_accessed_at: ISO 8601 last access; null if never accessed. Example: 2026-05-22T08:00:00Z
+        provisioned: Whether this is an org-created (synthetic) member joined via members/provision. Example: false
+        suspended_at: ISO 8601 suspension timestamp; null while active. Example: null
+        suspension_reason: Why the membership is suspended (canonical value no_mfa); null while active.
+        display_name: Best-effort display name (stapel-profiles, else the invite-time hint). Example: Ada Lovelace
+        mfa_compliant: Whether this member was PROVEN to hold a strong second factor — true, false, or null for "nobody has asked yet". Example: true
+        is_self: Always false here: the caller is a service, not a member. Example: false
+        connectors_allowed: The workspace's settings.security.connectors_allowed switch (absent = true). Always present, also on the not-a-member 404 body: a consumer that reads false treats a request made on the member's behalf by a connected application as not a member, and treats an answer WITHOUT the field as no verdict. Example: true
+    """
+
+    connectors_allowed: bool = True
+
+    @classmethod
+    def of(cls, member: MemberResponse, *, connectors_allowed: bool) -> "InternalMembershipResponse":
+        """The roster row *member*, plus the workspace's switch."""
+        from dataclasses import fields as dataclass_fields
+
+        return cls(
+            **{f.name: getattr(member, f.name) for f in dataclass_fields(member)},
+            connectors_allowed=connectors_allowed,
+        )
 
 
 @dataclass
@@ -358,6 +398,7 @@ class WorkspaceSecuritySettings:
         require_mfa: Whether membership requires a strong second factor. Turning it on sweeps current members via auth.mfa_status and suspends those without one (reason no_mfa); members losing their last strong factor later are suspended by the user.mfa_disabled consumer. Example: false
         provisioned_user_policies: First-login steps the org demands before an account it admits gets a session — INDEPENDENT checkboxes (#90), any subset of password_change / mfa_enroll. Applied to org-created accounts at provisioning and, when the org configured them explicitly, to invited accounts on acceptance. Example: ["password_change", "mfa_enroll"]
         policies_configured: Whether the org actually set the policies (as opposed to inheriting the default). Not a stored key — derived, and read-only on the wire. Example: false
+        connectors_allowed: Whether requests made on a member's behalf by a connected third-party application count as that member here. Absent means true; false makes the internal membership and capability answers say so (connectors_allowed: false) for every member. Example: true
     """
 
     require_mfa: bool = False
@@ -365,6 +406,7 @@ class WorkspaceSecuritySettings:
         default_factory=lambda: list(DEFAULT_PROVISIONED_USER_POLICIES)
     )
     policies_configured: bool = False
+    connectors_allowed: bool = True
 
     @classmethod
     def from_settings(cls, settings: Optional[dict]) -> "WorkspaceSecuritySettings":
@@ -396,10 +438,17 @@ class WorkspaceSecuritySettings:
         wanted = set(raw)
         policies = [p for p in PROVISIONED_USER_POLICIES if p in wanted]
 
+        # Absent is true (every workspace written before the switch existed
+        # keeps allowing); a stored value that is not a boolean can only come
+        # from a write that bypassed validation and reads as false — a switch
+        # nobody can read is not an allowance.
+        connectors = block.get("connectors_allowed", True)
+
         return cls(
             require_mfa=bool(require_mfa) if isinstance(require_mfa, bool) else False,
             provisioned_user_policies=policies,
             policies_configured=configured,
+            connectors_allowed=connectors if isinstance(connectors, bool) else False,
         )
 
     def policies_for_invited_members(self) -> List[str]:

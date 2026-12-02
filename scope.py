@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import uuid
 
+from . import permissions
 from .permissions import get_membership, has_capability
 
 #: The header a client sends to say which workspace it is acting in.
@@ -65,6 +66,27 @@ def grants(user, workspace_id, capability: str) -> bool:
     uid = _user_id(user)
     key = _as_uuid(workspace_id)
     return bool(uid and key and capability) and has_capability(key, uid, capability)
+
+
+def members_among(user_ids, workspace_id) -> set:
+    """The subset of *user_ids* that :func:`is_member` admits.
+
+    Ids in, the same ids out (as given — strings stay strings). One query
+    however many ids: the fan-out form of :func:`is_member`.
+    """
+    key = _as_uuid(workspace_id)
+    if not key:
+        return set()
+    return permissions.members_of(key, user_ids)
+
+
+def holders_among(user_ids, workspace_id, capability: str) -> set:
+    """The subset of *user_ids* that :func:`grants` answers True for, in one
+    query however many ids."""
+    key = _as_uuid(workspace_id)
+    if not key or not capability:
+        return set()
+    return permissions.holders_of(key, capability, user_ids)
 
 
 def _fallback_workspace_id(uid) -> str:
@@ -136,6 +158,27 @@ class WorkspaceScope:
     def grants(self, user, workspace_id, capability: str) -> bool:
         return grants(user, workspace_id, capability)
 
+    def members_among(self, user_ids, workspace_id) -> set:
+        """The subset of *user_ids* that are members of *workspace_id* — the
+        batch :meth:`member_of`, one query (chat's ``scope_members``)."""
+        return members_among(user_ids, workspace_id)
+
+    def holders_among(self, user_ids, workspace_id, capability: str) -> set:
+        """The subset of *user_ids* holding *capability* in *workspace_id* —
+        the batch :meth:`grants` (chat's ``capability_holders``)."""
+        return holders_among(user_ids, workspace_id, capability)
+
+    def members_holding(self, scope_key, capability: str, limit: int) -> list[str]:
+        """Up to *limit* member ids of *scope_key* holding *capability*.
+
+        Named and shaped as stapel-posts' ``ScopeProvider.members_holding``,
+        so a posts provider built on this mixin answers it as is.
+        """
+        key = _as_uuid(scope_key)
+        if not key or not capability:
+            return []
+        return permissions.members_holding(key, capability, limit)
+
     def only_workspace(self, queryset, request, field: str | None = None):
         """*queryset* narrowed to the request's workspace; empty without one."""
         key = self.workspace_of(request)
@@ -145,5 +188,6 @@ class WorkspaceScope:
 
 
 __all__ = [
-    "WORKSPACE_HEADER", "WorkspaceScope", "active_workspace_id", "grants", "is_member",
+    "WORKSPACE_HEADER", "WorkspaceScope", "active_workspace_id", "grants",
+    "holders_among", "is_member", "members_among",
 ]

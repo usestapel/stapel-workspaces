@@ -79,6 +79,153 @@ def get_membership(
     return membership
 
 
+def _user_keys(user_ids) -> dict:
+    """``{canonical str(pk): id as the caller wrote it}`` for the valid ids.
+
+    The canonical form is what ``str(member.user_id)`` gives back, whatever
+    the user model's primary key is; an id the key field cannot hold is
+    nobody, as it is for :func:`get_membership`.
+    """
+    from django.core.exceptions import ValidationError
+
+    field = WorkspaceMember._meta.get_field("user").target_field
+    keys: dict = {}
+    for raw in user_ids or ():
+        if raw is None or raw == "":
+            continue
+        try:
+            value = field.to_python(raw)
+        except (ValidationError, ValueError, TypeError, AttributeError):
+            continue
+        if value is None:
+            continue
+        keys.setdefault(str(value), raw)
+    return keys
+
+
+def _admitted_members(workspace_id, user_ids, *, roles=None) -> dict:
+    """The batch form of :func:`get_membership`: ``{canonical user id: member}``.
+
+    The same rule, row for row: accepted and not suspended, in a workspace
+    that is not soft-deleted, through the MFA door. One query for the rows;
+    the door asks ``auth.mfa_status`` (and stores the answer) only for a
+    member whose second factor a ``require_mfa`` workspace has not seen
+    confirmed — exactly the members the single-user path would ask about.
+
+    *roles* (an iterable of role names) narrows the rows before the door, so
+    a capability question never asks auth about a member who could not hold
+    the capability anyway; the answer for the rows kept is unchanged.
+    """
+    from django.core.exceptions import ValidationError
+
+    keys = _user_keys(user_ids)
+    if not keys or not workspace_id:
+        return {}
+    try:
+        qs = WorkspaceMember.objects.filter(
+            workspace_id=workspace_id,
+            user_id__in=list(keys),
+            workspace__deleted_at__isnull=True,
+        ).active().select_related("workspace")
+        if roles is not None:
+            qs = qs.filter(role__in=list(roles))
+        rows = list(qs)
+    except (ValidationError, ValueError, TypeError):
+        # A workspace id the column cannot hold names no workspace.
+        return {}
+    from .services import mfa_admission_blocked
+
+    return {
+        str(m.user_id): m for m in rows if not mfa_admission_blocked(m)
+    }
+
+
+def _roles_holding(capability: str) -> list[str]:
+    """Every role of the effective registry that grants *capability*.
+
+    Read from the registry (builtin roles + the host's ``ROLES`` overlay),
+    so a host role behaves here exactly as in :func:`role_has_capability`.
+    A row whose role is not in the registry holds nothing, as there.
+    """
+    from .capabilities import effective_roles
+
+    if not capability:
+        return []
+    return [r for r in effective_roles() if role_has_capability(r, capability)]
+
+
+def members_of(workspace_id, user_ids) -> set:
+    """The subset of *user_ids* :func:`get_membership` admits to *workspace_id*.
+
+    Returned as the ids were given (strings in, the same strings out). One
+    query however many ids — the fan-out form of "is this user a member".
+    """
+    keys = _user_keys(user_ids)
+    return {keys[k] for k in _admitted_members(workspace_id, keys)}
+
+
+def holders_of(workspace_id, capability: str, user_ids) -> set:
+    """The subset of *user_ids* :func:`has_capability` answers True for.
+
+    Same registry, wildcards and host role overlays as the single-user
+    check; one query however many ids.
+    """
+    roles = _roles_holding(capability)
+    if not roles:
+        return set()
+    keys = _user_keys(user_ids)
+    return {keys[k] for k in _admitted_members(workspace_id, keys, roles=roles)}
+
+
+def members_holding(workspace_id, capability: str, limit: int) -> list[str]:
+    """Up to *limit* ids of the workspace's members holding *capability*.
+
+    Every id passes :func:`has_capability`. Ordered by when the membership
+    was created (oldest first, then id), so a picker shows a stable list.
+    One query when the MFA door turns nobody away; each further window is
+    another query, never one per member.
+    """
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        return []
+    roles = _roles_holding(capability)
+    if limit <= 0 or not roles or not workspace_id:
+        return []
+    from django.core.exceptions import ValidationError
+
+    from .services import mfa_admission_blocked
+
+    found: list[str] = []
+    offset = 0
+    while len(found) < limit:
+        try:
+            qs = (
+                WorkspaceMember.objects.filter(
+                    workspace_id=workspace_id,
+                    role__in=roles,
+                    workspace__deleted_at__isnull=True,
+                )
+                .active()
+                .select_related("workspace")
+                .order_by("invited_at", "pk")
+            )
+            window = list(qs[offset:offset + limit])
+        except (ValidationError, ValueError, TypeError):
+            return []
+        if not window:
+            break
+        offset += len(window)
+        for member in window:
+            if not mfa_admission_blocked(member):
+                found.append(str(member.user_id))
+                if len(found) == limit:
+                    break
+        if len(window) < limit:
+            break
+    return found
+
+
 def require_role(workspace_id, user_id, minimum: str) -> WorkspaceMember | None:
     """Return membership if user has at least `minimum` role, else None."""
     membership = get_membership(workspace_id, user_id)

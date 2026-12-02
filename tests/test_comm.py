@@ -61,7 +61,8 @@ class TestCheckMembershipFunction:
             "workspaces.check_membership",
             {"workspace_id": str(ws.id), "user_id": str(user.pk)},
         )
-        assert result == {"is_member": True, "role": "owner", "capabilities": ["*"]}
+        assert result == {"is_member": True, "role": "owner", "capabilities": ["*"],
+                          "connectors_allowed": True}
 
     def test_non_member_returns_false_and_null_role(self, user, other_user):
         from stapel_workspaces.services import create_workspace
@@ -71,7 +72,8 @@ class TestCheckMembershipFunction:
             "workspaces.check_membership",
             {"workspace_id": str(ws.id), "user_id": str(other_user.pk)},
         )
-        assert result == {"is_member": False, "role": None, "capabilities": []}
+        assert result == {"is_member": False, "role": None, "capabilities": [],
+                          "connectors_allowed": True}
 
     def test_pending_membership_does_not_count(self, user, other_user):
         from stapel_workspaces.services import create_workspace
@@ -84,7 +86,8 @@ class TestCheckMembershipFunction:
             "workspaces.check_membership",
             {"workspace_id": str(ws.id), "user_id": str(other_user.pk)},
         )
-        assert result == {"is_member": False, "role": None, "capabilities": []}
+        assert result == {"is_member": False, "role": None, "capabilities": [],
+                          "connectors_allowed": True}
 
 
 @pytest.mark.django_db
@@ -423,7 +426,7 @@ class TestCheckCapabilityFunction:
                 "capability": "meetings.kick",
             },
         )
-        assert result == {"allowed": True, "role": "owner"}
+        assert result == {"allowed": True, "role": "owner", "connectors_allowed": True}
 
     def test_member_without_capability_denied_but_role_reported(
         self, user, other_user
@@ -441,7 +444,7 @@ class TestCheckCapabilityFunction:
                 "capability": "members.invite",
             },
         )
-        assert result == {"allowed": False, "role": "member"}
+        assert result == {"allowed": False, "role": "member", "connectors_allowed": True}
 
     def test_non_member_denied_null_role(self, user, other_user):
         ws = self._ws(user)
@@ -453,7 +456,7 @@ class TestCheckCapabilityFunction:
                 "capability": "workspace.view",
             },
         )
-        assert result == {"allowed": False, "role": None}
+        assert result == {"allowed": False, "role": None, "connectors_allowed": True}
 
     def test_custom_registry_role_resolved(self, user, other_user, settings):
         settings.STAPEL_WORKSPACES = {
@@ -477,7 +480,7 @@ class TestCheckCapabilityFunction:
                 "capability": "meetings.spotlight",
             },
         )
-        assert result == {"allowed": True, "role": "secretary"}
+        assert result == {"allowed": True, "role": "secretary", "connectors_allowed": True}
 
     def test_check_membership_carries_role_capabilities(self, user, other_user):
         ws = self._ws(user)
@@ -493,6 +496,7 @@ class TestCheckCapabilityFunction:
             "is_member": True,
             "role": "viewer",
             "capabilities": ["workspace.view", "members.view"],
+            "connectors_allowed": True,
         }
 
 

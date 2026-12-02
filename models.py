@@ -749,6 +749,10 @@ class AuditAction(models.TextChoices):
     JOIN_REQUEST_DECLINED = "join_request_declined", "Join request declined"
     JOIN_REQUEST_CANCELLED = "join_request_cancelled", "Join request cancelled"
     JOIN_CODE_ROTATED = "join_code_rotated", "Join code changed"
+    #: The ``settings.security`` block changed (MFA requirement, first-login
+    #: policies, the connectors switch): who changed which key from what to
+    #: what. Not a membership transition, but each key decides who is let in.
+    SECURITY_SETTINGS_CHANGED = "security_settings_changed", "Security settings changed"
     #: The workspace itself ended. Not a membership transition, but it belongs
     #: in the same journal: it is the last line every membership above leads
     #: to, and a history that stops without saying the org was closed reads as

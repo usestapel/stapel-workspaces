@@ -73,6 +73,7 @@ from .capabilities import (
 from .dto import (
     AccessResponse,
     AccessStateResponse,
+    InternalMembershipResponse,
     JoinCodeLookupResponse,
     JoinCodeResponse,
     JoinRequestResponse,
@@ -138,6 +139,7 @@ from .permissions import get_membership, is_guest, require_role, role_at_least
 from .phones import mask_phone, verified_phone_of
 from .serializers import (
     AccessResponseSerializer,
+    InternalMembershipResponseSerializer,
     JoinCodeLookupResponseSerializer,
     JoinCodeResponseSerializer,
     JoinRequestApproveRequestSerializer,
@@ -345,6 +347,22 @@ def _workspace_to_dto(
         # advertised reason and the returned one cannot drift.
         can_delete=can_delete,
         delete_blocked_reason=delete_blocked_reason,
+        connectors_allowed=services.connectors_allowed_for(ws),
+    )
+
+
+def _internal_member_to_dto(member: WorkspaceMember) -> InternalMembershipResponse:
+    """A member as the service-to-service read reports it: the roster row
+    plus the workspace's connectors switch."""
+    dto = _member_to_dto(
+        member, _member_display_names([member]).get(str(member.user_id)),
+        # Service-to-service read: the caller is another service, not a
+        # person, so there is no viewer for this row to be. `None` is the
+        # honest answer, and it is stated rather than defaulted.
+        viewer_id=None,
+    )
+    return InternalMembershipResponse.of(
+        dto, connectors_allowed=services.connectors_allowed_for(member.workspace)
     )
 
 
@@ -609,13 +627,7 @@ class WorkspaceListCreateView(BillingSeamMixin, SerializerSeamsMixin, APIView):
         # Suspended memberships are excluded: suspension closes access to
         # the org entirely (spec §C3) — the workspace disappears from the
         # member's own list until the suspension lifts.
-        memberships = (
-            WorkspaceMember.objects.active()
-            .filter(user=request.user)
-            .select_related("workspace")
-            .order_by("-last_accessed_at", "-invited_at")
-        )
-        live = [m for m in memberships if not m.workspace.deleted_at]
+        live = services.user_workspace_memberships(request.user.pk)
         # ONE profiles call for every owner in the list — see
         # `_workspace_owner_names`.
         owner_names = _workspace_owner_names(m.workspace for m in live)
@@ -880,9 +892,16 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
         ``no_mfa`` suspensions it caused and forgets the stored answers.
         """
         was_require_mfa = services.security_settings_for(ws).require_mfa
+        security_before = (ws.settings or {}).get("security")
         response = self._apply_patch(ws, membership, data, settings)
         if response.status_code != status.HTTP_200_OK:
             return response
+        services.record_security_settings_change(
+            workspace=ws,
+            actor=request.user,
+            before=security_before,
+            after=(ws.settings or {}).get("security"),
+        )
         now_require_mfa = services.security_settings_for(ws).require_mfa
         if now_require_mfa and not was_require_mfa:
             services.enforce_require_mfa(ws)
@@ -2264,9 +2283,9 @@ class InternalMembershipView(SerializerSeamsMixin, APIView):
     """Allow other services to check membership/role via X-API-KEY."""
 
     permission_classes = [IsServiceRequest | IsStaffUser]
-    response_serializer_class = MemberResponseSerializer
+    response_serializer_class = InternalMembershipResponseSerializer
 
-    @extend_schema(responses={200: MemberResponseSerializer})
+    @extend_schema(responses={200: InternalMembershipResponseSerializer})
     def get(self, request, workspace_id, user_id):  # noqa: R007
         # Only accepted, non-suspended memberships count — a suspended
         # member must read as not-a-member to authorization consumers
@@ -2276,17 +2295,16 @@ class InternalMembershipView(SerializerSeamsMixin, APIView):
         # admission seam rather than round it (WORK-01).
         member = get_membership(workspace_id, user_id)
         if not member:
-            return StapelErrorResponse(404, ERR_404_MEMBER_NOT_FOUND)
-        return StapelResponse(
-            self.get_response_serializer_class()(
-                _member_to_dto(
-                    member, _member_display_names([member]).get(str(member.user_id)),
-                    # Service-to-service read: the caller is another service, not a
-                    # person, so there is no viewer for this row to be. `None`
-                    # is the honest answer, and it is stated rather than defaulted.
-                    viewer_id=None,
-                )
+            # The not-a-member verdict carries the switch too: every
+            # per-(workspace, user) answer has `connectors_allowed` at its
+            # top level, so a consumer can treat its absence as no verdict.
+            response = StapelErrorResponse(404, ERR_404_MEMBER_NOT_FOUND)
+            response.data["connectors_allowed"] = services.connectors_allowed_for(
+                workspace_id
             )
+            return response
+        return StapelResponse(
+            self.get_response_serializer_class()(_internal_member_to_dto(member))
         )
 
 

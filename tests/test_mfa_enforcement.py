@@ -381,7 +381,8 @@ class TestTheCrossServiceAnswersAgree:
             {"workspace_id": str(ws.id), "user_id": str(other_user.pk)}
         )
 
-        assert answer == {"is_member": False, "role": None, "capabilities": []}
+        assert answer == {"is_member": False, "role": None, "capabilities": [],
+                          "connectors_allowed": True}
 
     @override_settings(
         MIDDLEWARE=["stapel_core.django.jwt.middleware.ServiceAPIKeyMiddleware"],

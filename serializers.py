@@ -14,6 +14,7 @@ from .dto import (
     DisplayNameResponse,
     DisplayNameUpdateRequest,
     InstanceShapeResponse,
+    InternalMembershipResponse,
     InvitationAcceptRequest,
     InvitationClaimResponse,
     InvitationPreviewResponse,
@@ -118,7 +119,7 @@ class WorkspaceUpdateRequestSerializer(StapelDataclassSerializer):
 
     def validate_settings(self, value):
         # The `security` block is typed (dto.WorkspaceSecuritySettings,
-        # spec §C3): the two known keys are validated here, extra keys pass
+        # spec §C3): the known keys are validated here, extra keys pass
         # through verbatim (client extension via the serializer seam).
         if value is None:
             return value
@@ -129,13 +130,12 @@ class WorkspaceUpdateRequestSerializer(StapelDataclassSerializer):
             raise StapelValidationError(
                 "error.400.field.invalid", params={"field": "settings.security"}
             )
-        if "require_mfa" in security and not isinstance(
-            security["require_mfa"], bool
-        ):
-            raise StapelValidationError(
-                "error.400.field.invalid",
-                params={"field": "settings.security.require_mfa"},
-            )
+        for key in ("require_mfa", "connectors_allowed"):
+            if key in security and not isinstance(security[key], bool):
+                raise StapelValidationError(
+                    "error.400.field.invalid",
+                    params={"field": f"settings.security.{key}"},
+                )
         # #90: the policies are an independent SET. The pre-0.13 singular
         # string is still accepted so a client that has not been updated
         # can keep PATCHing; `from_settings` reads either spelling.
@@ -160,6 +160,11 @@ class WorkspaceUpdateRequestSerializer(StapelDataclassSerializer):
 class MemberResponseSerializer(StapelDataclassSerializer):
     class Meta:
         dataclass = MemberResponse
+
+
+class InternalMembershipResponseSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = InternalMembershipResponse
 
 
 class MemberInviteRequestSerializer(StapelDataclassSerializer):
