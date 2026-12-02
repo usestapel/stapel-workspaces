@@ -99,7 +99,8 @@
                       ],
                       "owner_display_name": "Victor P.",
                       "can_delete": false,
-                      "delete_blocked_reason": "error.409.workspace_is_instance_default"
+                      "delete_blocked_reason": "error.409.workspace_is_instance_default",
+                      "connectors_allowed": true
                     }
                   }
                 }
@@ -161,7 +162,8 @@
                       ],
                       "owner_display_name": "Victor P.",
                       "can_delete": false,
-                      "delete_blocked_reason": "error.409.workspace_is_instance_default"
+                      "delete_blocked_reason": "error.409.workspace_is_instance_default",
+                      "connectors_allowed": true
                     }
                   }
                 }
@@ -240,7 +242,8 @@
                       ],
                       "owner_display_name": "Victor P.",
                       "can_delete": false,
-                      "delete_blocked_reason": "error.409.workspace_is_instance_default"
+                      "delete_blocked_reason": "error.409.workspace_is_instance_default",
+                      "connectors_allowed": true
                     }
                   }
                 }
@@ -1700,10 +1703,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberResponse"
+                  "$ref": "#/components/schemas/InternalMembershipResponse"
                 },
                 "examples": {
-                  "MemberResponse": {
+                  "InternalMembershipResponse": {
                     "value": {
                       "id": "0192f1a4-8d2e-7c1b-a3f5-6b7c8d9e0f1a",
                       "workspace_id": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d",
@@ -1717,7 +1720,8 @@
                       "suspended_at": null,
                       "display_name": "Ada Lovelace",
                       "mfa_compliant": true,
-                      "is_self": false
+                      "is_self": false,
+                      "connectors_allowed": true
                     }
                   }
                 }
@@ -2710,6 +2714,105 @@
         "required": [
           "landing",
           "registration_open"
+        ]
+      },
+      "InternalMembershipResponse": {
+        "type": "object",
+        "description": "Workspace member, as the service-to-service membership read reports it.\n\nThe serializer reads a class's own docstring only, so the member fields\nare described again here (keep in step with MemberResponse).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Membership UUID",
+            "example": "0192f1a4-8d2e-7c1b-a3f5-6b7c8d9e0f1a"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace UUID",
+            "example": "0192f1a4-7c3e-7b2a-9d41-5e6f7a8b9c0d"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User UUID",
+            "example": "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "User email (best-effort, from JWT claim cache)",
+            "example": "alice@example.com"
+          },
+          "role": {
+            "type": "string",
+            "description": "owner / admin / member / viewer",
+            "example": "admin"
+          },
+          "invited_at": {
+            "type": "string",
+            "description": "ISO 8601 invite timestamp",
+            "example": "2026-05-20T10:00:00Z"
+          },
+          "accepted_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 acceptance timestamp; null while pending",
+            "example": "2026-05-21T09:15:00Z"
+          },
+          "last_accessed_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 last access; null if never accessed",
+            "example": "2026-05-22T08:00:00Z"
+          },
+          "provisioned": {
+            "type": "boolean",
+            "description": "Whether this is an org-created (synthetic) member joined via members/provision",
+            "example": false
+          },
+          "suspended_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 suspension timestamp; null while active"
+          },
+          "suspension_reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the membership is suspended (canonical value no_mfa); null while active"
+          },
+          "display_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Best-effort display name (stapel-profiles, else the invite-time hint)",
+            "example": "Ada Lovelace"
+          },
+          "mfa_compliant": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Whether this member was PROVEN to hold a strong second factor — true, false, or null for \"nobody has asked yet\"",
+            "example": true
+          },
+          "is_self": {
+            "type": "boolean",
+            "description": "Always false here: the caller is a service, not a member",
+            "example": false
+          },
+          "connectors_allowed": {
+            "type": "boolean",
+            "description": "The workspace's settings.security.connectors_allowed switch (absent = true). Always present, also on the not-a-member 404 body: a consumer that reads false treats a request made on the member's behalf by a connected application as not a member, and treats an answer WITHOUT the field as no verdict",
+            "example": true
+          }
+        },
+        "required": [
+          "accepted_at",
+          "email",
+          "id",
+          "invited_at",
+          "last_accessed_at",
+          "role",
+          "user_id",
+          "workspace_id"
         ]
       },
       "InternalPersonalWorkspaceResponse": {
@@ -4032,6 +4135,11 @@
             "type": "string",
             "description": "The error code the DELETE would return, or \"\" when can_delete is true. The CODE rather than a sentence, so the client renders the refusal in the caller's own language through the error map it already ships. Server verdict and screen explanation are ONE evaluation (services.deletion_block_reason), so a screen cannot promise what the endpoint denies",
             "example": "error.409.workspace_is_instance_default"
+          },
+          "connectors_allowed": {
+            "type": "boolean",
+            "description": "The workspace's settings.security.connectors_allowed switch, resolved (absent = true): whether requests a connected third-party application makes on a member's behalf count as that member here. A workspace with it off is still listed",
+            "example": true
           }
         },
         "required": [

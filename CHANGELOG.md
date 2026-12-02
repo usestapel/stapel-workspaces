@@ -1,5 +1,55 @@
 # Changelog
 
+## [Unreleased] — 0.42.0
+
+Minor, no migration, no consumer edit required: a 0.41 host that sets
+nothing sees every workspace allowing connectors and the same verdicts as
+before; every wire change is an added field.
+
+### Added — batch membership answers (for fan-out)
+
+- `permissions.members_of(workspace_id, user_ids)`,
+  `permissions.holders_of(workspace_id, capability, user_ids)`,
+  `permissions.members_holding(workspace_id, capability, limit)` (exported
+  from the package): `get_membership` / `has_capability`'s rules row for
+  row — active, live workspace, MFA door, effective roles with host
+  overlays — in one query however many ids (the MFA door still asks auth
+  about a never-confirmed member of a `require_mfa` workspace, as the
+  single path does). `scope.members_among` / `scope.holders_among` and the
+  `WorkspaceScope` methods of the same names, plus
+  `WorkspaceScope.members_holding` in stapel-posts' shape.
+- comm Functions `workspaces.check_memberships` and
+  `workspaces.check_capabilities` (`user_ids`, at most 1000): each result is
+  the single Function's answer plus `user_id`.
+- `workspaces.check_capability` reads the membership once (it read it
+  twice for a member lacking the capability).
+
+### Added — per-workspace connectors switch
+
+- `settings.security.connectors_allowed` (boolean, absent = true), typed in
+  `WorkspaceSecuritySettings`, validated like `require_mfa`, changed
+  through the workspace PATCH under `workspace.security.manage` + step-up,
+  for every workspace type. Nothing is revoked or emitted on a flip.
+- Every internal per-(workspace, user) answer carries `connectors_allowed`
+  at its top level, member or not: `workspaces.check_membership`,
+  `workspaces.check_capability`, both batch Functions (top level and every
+  result), `GET internal/<ws>/members/<uid>` (200 body via the new
+  `InternalMembershipResponseSerializer`, and the not-a-member 404 body).
+- `WorkspaceResponse.connectors_allowed` on the list and the detail; a
+  switched-off workspace is listed, flagged.
+- comm Function `workspaces.user_workspaces` (`user_id` → the list's
+  workspaces with `id`, `name`, `type`, `connectors_allowed`), read-only.
+- Audit action `security_settings_changed`: any change of the security
+  block is journalled with `{key: [before, after]}` and the actor.
+
+### Changed — phone invitation SMS
+
+- stapel-notifications 0.32.0 ships `workspace.invitation.phone` built in;
+  the host-side `STAPEL_NOTIFICATIONS["TYPES"]` registration is no longer
+  needed (CI's test-only sibling floor is `>=0.32.0`). A user model without
+  a phone column no longer drops the SMS (the lookup for a verified
+  account is skipped and the number alone is the address).
+
 ## [0.41.0] — 2026-12-02
 
 ### Added — membership entry: phone invitations, join codes, join requests, access state
@@ -61,12 +111,9 @@ pulled in by stapel-core; now declared).
   export lists join requests.
 - llms.txt budget 7000 -> 8000 for the new surface.
 
-**Needs stapel-notifications:** the catalog does not route
-`workspace.invitation.phone` yet. Until it ships, a host registers it in
-`STAPEL_NOTIFICATIONS["TYPES"]` (`{"channels": ["sms"], "group": "system",
-"transactional": True}`) with the text key
-`notification.workspace.invitation.phone.sms`
-(variables `workspace_name`, `inviter_name`, `accept_url`).
+**Needs stapel-notifications >= 0.32.0** for the SMS: it ships
+`workspace.invitation.phone` built in (variables `workspace_name`,
+`inviter_name`, `accept_url`).
 
 ### Fixed — review before release
 

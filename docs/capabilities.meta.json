@@ -354,6 +354,38 @@
       "kind": "predicate",
       "intent": "A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user."
     },
+    "members_among": {
+      "kind": "factory",
+      "intent": "Which of these user ids are members of a workspace, one query — a provider's scope_members for fan-out."
+    },
+    "holders_among": {
+      "kind": "factory",
+      "intent": "Which of these user ids hold a capability in a workspace, one query — a provider's capability_holders."
+    },
+    "members_of": {
+      "kind": "factory",
+      "intent": "Batch get_membership: the given ids admitted to a workspace, same rules, one query — never loop the single check."
+    },
+    "holders_of": {
+      "kind": "factory",
+      "intent": "Batch has_capability over given ids (registry, overlays, MFA door), one query."
+    },
+    "members_holding": {
+      "kind": "factory",
+      "intent": "Up to N member ids holding a capability, oldest membership first — an assignee picker."
+    },
+    "connectors_allowed_for": {
+      "kind": "predicate",
+      "intent": "A workspace's settings.security.connectors_allowed (absent = true) — whether connected apps may act for its members."
+    },
+    "record_security_settings_change": {
+      "kind": "factory",
+      "intent": "Journal a settings.security change as {key: [before, after]} with the actor."
+    },
+    "user_workspace_memberships": {
+      "kind": "factory",
+      "intent": "The memberships a user's own workspace list shows — the list endpoint and workspaces.user_workspaces share it."
+    },
     "access_states": {
       "kind": "factory",
       "intent": "A user's standing per workspace (member/suspended/invited/pending/revoked) — what a client routes on instead of guessing from the workspace list."

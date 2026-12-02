@@ -1,6 +1,6 @@
 {
   "module": "stapel-workspaces",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "provides": "Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.",
   "axes": [
     {
@@ -149,10 +149,28 @@
       "intent": "True if the user's active membership grants a capability — the everyday authorization check."
     },
     {
+      "name": "holders_of",
+      "kind": "factory",
+      "path": "stapel_workspaces.permissions.holders_of",
+      "intent": "Batch has_capability over given ids (registry, overlays, MFA door), one query."
+    },
+    {
       "name": "is_guest",
       "kind": "predicate",
       "path": "stapel_workspaces.permissions.is_guest",
       "intent": "THE canonical guest predicate (mandate-model vardict 2026-08-03): true for an authenticated user with no active mandate anywhere — an anonymous session qualifies by construction. Branch dashboards/onboarding on this, never on request.user.is_authenticated."
+    },
+    {
+      "name": "members_holding",
+      "kind": "factory",
+      "path": "stapel_workspaces.permissions.members_holding",
+      "intent": "Up to N member ids holding a capability, oldest membership first — an assignee picker."
+    },
+    {
+      "name": "members_of",
+      "kind": "factory",
+      "path": "stapel_workspaces.permissions.members_of",
+      "intent": "Batch get_membership: the given ids admitted to a workspace, same rules, one query — never loop the single check."
     },
     {
       "name": "require_capability",
@@ -185,10 +203,22 @@
       "intent": "A user's capability in a workspace id, by user rather than request — for sockets and providers that are handed a user."
     },
     {
+      "name": "holders_among",
+      "kind": "factory",
+      "path": "stapel_workspaces.scope.holders_among",
+      "intent": "Which of these user ids hold a capability in a workspace, one query — a provider's capability_holders."
+    },
+    {
       "name": "is_member",
       "kind": "predicate",
       "path": "stapel_workspaces.scope.is_member",
       "intent": "Active membership of a user in a workspace id — for another module's scope-membership question (chat rooms, video trust)."
+    },
+    {
+      "name": "members_among",
+      "kind": "factory",
+      "path": "stapel_workspaces.scope.members_among",
+      "intent": "Which of these user ids are members of a workspace, one query — a provider's scope_members for fan-out."
     },
     {
       "name": "accept_invitation",
@@ -237,6 +267,12 @@
       "kind": "gate_function",
       "path": "stapel_workspaces.services.check_display_name",
       "intent": "Ask stapel-profiles' own name canon by name (profiles.validate_display_name) what a display name may contain; returns that module's error.400.display_name_* key or None. Anything here that accepts or writes a name goes through it, and this module keeps no second, differently-strict copy — that drift is what it exists to stop. Best-effort: no provider means no canon applied here, never a locally invented rule."
+    },
+    {
+      "name": "connectors_allowed_for",
+      "kind": "predicate",
+      "path": "stapel_workspaces.services.connectors_allowed_for",
+      "intent": "A workspace's settings.security.connectors_allowed (absent = true) — whether connected apps may act for its members."
     },
     {
       "name": "create_invitation",
@@ -401,6 +437,12 @@
       "intent": "Persist one member's compliance answer (and suspend them for no_mfa when it is a no) — the per-member half the sweep and the events share."
     },
     {
+      "name": "record_security_settings_change",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.record_security_settings_change",
+      "intent": "Journal a settings.security change as {key: [before, after]} with the actor."
+    },
+    {
       "name": "remove_member",
       "kind": "factory",
       "path": "stapel_workspaces.services.remove_member",
@@ -495,6 +537,12 @@
       "kind": "gate_function",
       "path": "stapel_workspaces.services.unsuspend_member",
       "intent": "Lift a membership suspension (idempotent) — counterpart of suspend_member."
+    },
+    {
+      "name": "user_workspace_memberships",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.user_workspace_memberships",
+      "intent": "The memberships a user's own workspace list shows — the list endpoint and workspaces.user_workspaces share it."
     },
     {
       "name": "verify_member_mfa",

@@ -1,8 +1,8 @@
-# stapel-workspaces 0.41.0
+# stapel-workspaces 0.42.0
 
 Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.
 
-Contract: axes 1 · surface 76 · extension points 6 · operations 41 · error codes 82.
+Contract: axes 1 · surface 84 · extension points 6 · operations 41 · error codes 82.
 Generated from docs/capabilities.json by `stapel-llms-txt` — do not edit; drift-gated by `make contract-check`.
 
 ## Configuration axes — what a product switches on
@@ -44,6 +44,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   May this account found a workspace on this instance (WORKSPACE_CREATE_POLICY) — ask before drawing a '+ New space' control, so the button and the door agree.
 - capability_matches — stapel_workspaces.capabilities.capability_matches
   Match one granted capability string (wildcards "*" and "prefix.*") against a requested one — reach for this instead of writing your own prefix/wildcard comparison; stapel-core's cross-service consumer helper mirrors this exact semantics.
+- connectors_allowed_for — stapel_workspaces.services.connectors_allowed_for
+  A workspace's settings.security.connectors_allowed (absent = true) — whether connected apps may act for its members.
 - deletion_block_reason — stapel_workspaces.services.deletion_block_reason
   Why this workspace cannot be deleted, as an error code, or '' — ask before drawing a delete control so the button and the endpoint's refusal are one verdict, not two.
 - grants — stapel_workspaces.scope.grants
@@ -103,6 +105,10 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Fetch a user's WorkspaceMember row (active by default; include_suspended=True also returns a suspended one, e.g. to render error.403.membership_suspended instead of a bare not-a-member 403) — defines what "active membership" means.
 - history_page — stapel_workspaces.audit.history_page
   One anchor page of a workspace's membership history, newest first, workspace-scoped unconditionally — the read behind GET <id>/audit; use it instead of querying the stream by hand.
+- holders_among — stapel_workspaces.scope.holders_among
+  Which of these user ids hold a capability in a workspace, one query — a provider's capability_holders.
+- holders_of — stapel_workspaces.permissions.holders_of
+  Batch has_capability over given ids (registry, overlays, MFA door), one query.
 - instance_owner_ids — stapel_workspaces.services.instance_owner_ids
   User ids that own the instance — the OWNERs of DEFAULT_WORKSPACE_ID; empty when the deployment never declared one.
 - invitations_addressed_to — stapel_workspaces.services.invitations_addressed_to
@@ -119,6 +125,12 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Lift every no_mfa suspension in a workspace — call when require_mfa turns off.
 - lift_no_mfa_suspensions_for_user — stapel_workspaces.services.lift_no_mfa_suspensions_for_user
   Lift a user's no_mfa suspensions only, wired to auth's user.mfa_enabled.
+- members_among — stapel_workspaces.scope.members_among
+  Which of these user ids are members of a workspace, one query — a provider's scope_members for fan-out.
+- members_holding — stapel_workspaces.permissions.members_holding
+  Up to N member ids holding a capability, oldest membership first — an assignee picker.
+- members_of — stapel_workspaces.permissions.members_of
+  Batch get_membership: the given ids admitted to a workspace, same rules, one query — never loop the single check.
 - merge_settings_patch — stapel_workspaces.services.merge_settings_patch
   The workspace settings a PATCH leaves behind: top-level and security keys merge, a null removes a key, an unsent key is kept — use it instead of assigning a request body to Workspace.settings.
 - mfa_enforcement_for — stapel_workspaces.services.mfa_enforcement_for
@@ -135,6 +147,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Append one line to a workspace's membership history (an event-store line, through the deployment's AUDIT_SINK) — call it from the service that OWNS a transition, never from a view, so a second door cannot come with a second chance to forget.
 - record_member_mfa — stapel_workspaces.services.record_member_mfa
   Persist one member's compliance answer (and suspend them for no_mfa when it is a no) — the per-member half the sweep and the events share.
+- record_security_settings_change — stapel_workspaces.services.record_security_settings_change
+  Journal a settings.security change as {key: [before, after]} with the actor.
 - remove_member — stapel_workspaces.services.remove_member
   Delete a membership under the same lock and invariant as change_member_role — returns (workspace, user, role) of what went.
 - replay_legacy_rows — stapel_workspaces.audit.replay_legacy_rows
@@ -165,6 +179,8 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
   Suspend every membership of a deactivated account, wired to auth's user.deactivated.
 - suspend_memberships_without_mfa — stapel_workspaces.services.suspend_memberships_without_mfa
   Per-user no_mfa suspension sweep wired to auth's user.mfa_disabled — call to force it on demand.
+- user_workspace_memberships — stapel_workspaces.services.user_workspace_memberships
+  The memberships a user's own workspace list shows — the list endpoint and workspaces.user_workspaces share it.
 - workspace_by_join_code — stapel_workspaces.services.workspace_by_join_code
   Resolve a typed join code to its live workspace (None when unknown or disabled).
 
