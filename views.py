@@ -30,6 +30,7 @@ and the shape of the answer follows from what this module is:
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import CharField, F, Q, Value
 from django.db.models.functions import Coalesce, Concat, NullIf, Trim
 from django.utils import timezone
@@ -227,6 +228,41 @@ def _capability_check(membership, capability: str):
 def _mandate_lost(lost: "services.ActorMandateLost"):
     """The door's 403, decided again under the workspace lock."""
     return StapelErrorResponse(403, lost.error_key, params=lost.params or None)
+
+
+def _relock_mandate(workspace_id, actor, capability: str):
+    """Lock the workspace and read *actor*'s mandate again (inside ``atomic``).
+
+    For a write a view makes itself. Returns the refusal to answer, or None.
+    """
+    if services.lock_workspace(workspace_id) is None:
+        return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+    try:
+        services._reverify_actor(workspace_id, actor, capability)
+    except services.ActorMandateLost as lost:
+        return _mandate_lost(lost)
+    return None
+
+
+def _relock_mandate_over(workspace_id, actor, capability: str, target):
+    """:func:`_relock_mandate` for a write on member *target*.
+
+    Adds the owner-only gate and the rank ceiling over the target's
+    current role, read under the same lock.
+    """
+    if services.lock_workspace(workspace_id) is None:
+        return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+    try:
+        row = WorkspaceMember.objects.select_for_update().filter(pk=target.pk).first()
+        if row is None:
+            return StapelErrorResponse(404, ERR_404_MEMBER_NOT_FOUND)
+        mandate = services._reverify_actor(
+            workspace_id, actor, capability, owner=row.role == Role.OWNER
+        )
+        services._reverify_rank(mandate, row.role)
+    except services.ActorMandateLost as lost:
+        return _mandate_lost(lost)
+    return None
 
 
 def _rank_check(actor_role: str, target_role: str):
@@ -889,7 +925,7 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
             if err:
                 return err
             return self._patch_security(request, ws, membership, data, settings)
-        return self._apply_patch(ws, membership, data, settings)
+        return self._apply_patch(ws, membership, data, settings, actor=request.user)
 
     @requires_verification(scope="sensitive")
     def _patch_security(self, request, ws, membership, data, settings):
@@ -908,7 +944,11 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
         """
         was_require_mfa = services.security_settings_for(ws).require_mfa
         security_before = (ws.settings or {}).get("security")
-        response = self._apply_patch(ws, membership, data, settings)
+        response = self._apply_patch(
+            ws, membership, data, settings,
+            actor=request.user,
+            capabilities=("workspace.update", "workspace.security.manage"),
+        )
         if response.status_code != status.HTTP_200_OK:
             return response
         services.record_security_settings_change(
@@ -932,17 +972,31 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
             )
         )
 
-    def _apply_patch(self, ws, membership, data, settings=None):
-        new_slug = getattr(data, "slug", None)
-        if new_slug and new_slug != ws.slug:
-            if Workspace.objects.filter(slug=new_slug).exclude(id=ws.id).exists():
-                return StapelErrorResponse(400, ERR_400_SLUG_TAKEN)
-            ws.slug = new_slug
-        if getattr(data, "name", None):
-            ws.name = data.name
-        if settings is not None:
-            ws.settings = settings
-        ws.save()
+    def _apply_patch(
+        self, ws, membership, data, settings=None, *, actor,
+        capabilities=("workspace.update",),
+    ):
+        # The write happens under the workspace lock, after the actor's
+        # mandate is read again there: a removal or demotion committed
+        # since `_resolve` refuses it with the door's own 403.
+        with transaction.atomic():
+            if services.lock_workspace(ws) is None:
+                return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+            try:
+                for capability in capabilities:
+                    services._reverify_actor(ws.pk, actor, capability)
+            except services.ActorMandateLost as lost:
+                return _mandate_lost(lost)
+            new_slug = getattr(data, "slug", None)
+            if new_slug and new_slug != ws.slug:
+                if Workspace.objects.filter(slug=new_slug).exclude(id=ws.id).exists():
+                    return StapelErrorResponse(400, ERR_400_SLUG_TAKEN)
+                ws.slug = new_slug
+            if getattr(data, "name", None):
+                ws.name = data.name
+            if settings is not None:
+                ws.settings = settings
+            ws.save()
         return StapelResponse(
             self.get_response_serializer_class()(
                 _workspace_to_dto(ws, my_role=membership.role)
@@ -965,7 +1019,9 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
         if not role_at_least(membership.role, Role.OWNER):
             return StapelErrorResponse(403, ERR_403_FORBIDDEN_WORKSPACE)
         try:
-            services.delete_workspace(workspace=ws, actor=request.user)
+            services.delete_workspace(
+                workspace=ws, actor=request.user, reverify_actor=True
+            )
         except services.WorkspaceDeletionRefused as refusal:
             return StapelErrorResponse(409, refusal.code)
         except services.ActorMandateLost as lost:
@@ -1108,6 +1164,7 @@ class MemberInviteView(BillingSeamMixin, SerializerSeamsMixin, APIView):
                 role=data.role,
                 invited_by=request.user,
                 display_name=getattr(data, "display_name", None),
+                reverify_actor=True,
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
@@ -1325,7 +1382,9 @@ class InvitationRevokeView(WorkspaceInvitationActionView):
         if err:
             return err
         try:
-            inv = services.revoke_invitation(invitation=inv, revoked_by=request.user)
+            inv = services.revoke_invitation(
+                invitation=inv, revoked_by=request.user, reverify_actor=True
+            )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
         except ValueError:
@@ -1496,6 +1555,7 @@ class MemberProvisionView(BillingSeamMixin, SerializerSeamsMixin, APIView):
                 password=getattr(data, "password", None),
                 display_name=getattr(data, "display_name", None),
                 email=getattr(data, "email", None),
+                reverify_actor=True,
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
@@ -1595,7 +1655,8 @@ class MemberDetailView(SerializerSeamsMixin, APIView):
         # demotion commits (WORK-02).
         try:
             member = services.change_member_role(
-                member=member, new_role=new_role, actor=request.user
+                member=member, new_role=new_role, actor=request.user,
+                reverify_actor=True,
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
@@ -1638,7 +1699,7 @@ class MemberDetailView(SerializerSeamsMixin, APIView):
         # answered inside the workspace lock, not from this snapshot.
         try:
             workspace, removed_user, removed_role = services.remove_member(
-                member=member, actor=request.user
+                member=member, actor=request.user, reverify_actor=True
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
@@ -1792,7 +1853,10 @@ class MemberPasswordResetView(SerializerSeamsMixin, APIView):
                 reset_by=request.user,
                 password=getattr(data, "password", None),
                 reason=getattr(data, "reason", None),
+                reverify_actor=True,
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except services.ProvisionError as failure:
             # Auth's structured refusal, passed through keyed — the status
             # is encoded in the key (error.403.privileged_account,
@@ -1933,7 +1997,16 @@ class MemberNameView(DisplayNameEditMixin, APIView):
         # error.400.display_name_* keys pass through verbatim, and the two
         # 503s are told apart (configuration vs outage) rather than being
         # collapsed into one hint that tells an operator's problem to wait.
-        error_key = services.set_profile_display_name(member.user_id, display_name)
+        # Under the workspace lock with the actor's mandate (and its reach
+        # over the target's current role) read again: a removal or demotion
+        # committed since the checks above refuses the edit.
+        with transaction.atomic():
+            err = _relock_mandate_over(
+                workspace_id, request.user, CAPABILITY_MANAGE_PEOPLE, member
+            )
+            if err:
+                return err
+            error_key = services.set_profile_display_name(member.user_id, display_name)
         if error_key is not None:
             return StapelErrorResponse(_status_of_error_key(error_key), error_key)
         return self._stored(display_name)
@@ -1982,8 +2055,12 @@ class InvitationNameView(DisplayNameEditMixin, WorkspaceInvitationActionView):
         # `display_name_hint` is blank=True with default="" and no null=True
         # — a cleared hint is stored as "", never None, mirroring what
         # `create_invitation` stores for an invite sent without a name.
-        inv.display_name_hint = display_name
-        inv.save(update_fields=["display_name_hint"])
+        with transaction.atomic():
+            err = _relock_mandate(workspace_id, request.user, self.capability)
+            if err:
+                return err
+            inv.display_name_hint = display_name
+            inv.save(update_fields=["display_name_hint"])
         return self._stored(display_name)
 
 
@@ -2661,7 +2738,9 @@ class JoinCodeView(_JoinCodeBase):
         if err:
             return err
         try:
-            services.disable_join_code(workspace=ws, actor=request.user)
+            services.disable_join_code(
+                workspace=ws, actor=request.user, reverify_actor=True
+            )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
         except Workspace.DoesNotExist:
@@ -2679,7 +2758,9 @@ class JoinCodeRotateView(_JoinCodeBase):
         if err:
             return err
         try:
-            code = services.rotate_join_code(workspace=ws, actor=request.user)
+            code = services.rotate_join_code(
+                workspace=ws, actor=request.user, reverify_actor=True
+            )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
         except Workspace.DoesNotExist:
@@ -2983,7 +3064,7 @@ class JoinRequestApproveView(_WorkspaceJoinRequestActionView):
             return err
         try:
             jr, _member = services.approve_join_request(
-                join_request=jr, actor=request.user, role=role
+                join_request=jr, actor=request.user, role=role, reverify_actor=True
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)
@@ -3030,6 +3111,7 @@ class JoinRequestDeclineView(_WorkspaceJoinRequestActionView):
                 join_request=jr,
                 actor=request.user,
                 reason=getattr(ser.validated_data, "reason", "") or "",
+                reverify_actor=True,
             )
         except services.ActorMandateLost as lost:
             return _mandate_lost(lost)

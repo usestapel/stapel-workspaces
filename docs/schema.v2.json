@@ -491,8 +491,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -1088,8 +1087,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -1221,8 +1219,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -1357,8 +1354,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -1433,8 +1429,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -1887,8 +1882,7 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability",
-              "error.403.role_exceeds_inviter_rank"
+              "error.403.missing_capability"
             ]
           },
           "404": {
@@ -2352,7 +2346,8 @@
             },
             "description": "Not Found",
             "x-stapel-errors": [
-              "error.404.member_not_found"
+              "error.404.member_not_found",
+              "error.404.workspace_not_found"
             ]
           },
           "503": {

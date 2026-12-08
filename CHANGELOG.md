@@ -2,40 +2,61 @@
 
 ## [0.42.1] — 2026-12-09
 
-Patch, no migration, no consumer edit required. Same floor
-`stapel-core>=0.100.0`.
+Patch, no migration. Same floor `stapel-core>=0.100.0`. A host that calls
+the services directly sees no change (every new keyword defaults to the
+0.42.0 behaviour); a host door that calls them on its own domain authority
+should add its own check under the workspace lock (see "Host doors" below).
 
-### Fixed — the acting member's mandate is re-checked under the workspace lock
+### Fixed — this module's doors re-check the actor's mandate under the workspace lock
 
 The doors checked the actor's capability before the service took
 `lock_workspace`, and the services never looked at the actor again. A
 removal, demotion or suspension of that admin committing in between let
 the write through: a removed admin still invited, approved a join request,
-changed a role or removed a member (reproduced on PostgreSQL with a
-deterministic interleaving: the stale request passes the door, waits on
-the lock, and resumes after the demotion commits).
+changed a role, removed a member, renamed the workspace or switched its
+security settings (reproduced on PostgreSQL with a deterministic
+interleaving: the stale request passes the door, waits on the lock, and
+resumes after the demotion commits).
 
-- `invite_members`, `revoke_invitation`, `resend_invitation`,
-  `change_member_role`, `remove_member`, `approve_join_request`,
-  `decline_join_request`, `rotate_join_code`, `disable_join_code`,
-  `delete_workspace` and the provisioning saga's membership step re-read
-  (and lock) the actor's membership after the workspace lock: admitted
-  (accepted, not suspended, through the MFA door), the operation's
-  capability, the owner-only gate, and the rank ceiling for the roles
-  handed out and acted on.
+- New opt-in keyword `reverify_actor=False` on `invite_members`,
+  `revoke_invitation`, `change_member_role`, `remove_member`,
+  `approve_join_request`, `decline_join_request`, `rotate_join_code`,
+  `disable_join_code`, `delete_workspace`, `provision_member` and
+  `reset_member_password`; `resend_invitation(*, invitation, actor=None)`
+  re-checks when an actor is given. With it the actor's membership is
+  re-read and locked after the workspace lock: admitted (accepted, not
+  suspended, live workspace), the `require_mfa` policy (a pure read: no
+  auth call, no suspension, no letter inside a transaction that rolls
+  back), the operation's capability, the owner-only gate and the rank
+  ceiling for the roles handed out and acted on. `reset_member_password`
+  makes its auth call under the lock.
 - A lost mandate raises `services.ActorMandateLost` (`error_key`,
   `params`); the views answer the door's own 403 —
   `error.403.forbidden_workspace`, `error.403.membership_suspended`,
-  `error.403.missing_capability` or `error.403.role_exceeds_inviter_rank`
-  — and nothing is written (the provisioning saga compensates as for any
-  failed step).
-- `revoke_invitation` now takes the workspace lock before the invitation
-  row (the order every membership write takes).
-- `resend_invitation(*, invitation, actor=None)`: new optional keyword; the
-  view passes the caller. `actor=None` everywhere means a system write with
-  no mandate to check; a member removing their own row needs none.
-- Regenerated contract: the 403 lists of the affected endpoints name every
-  key the lock can answer.
+  `error.403.missing_capability`, or `error.403.role_exceeds_inviter_rank`
+  where a rank is involved — and nothing is written (the provisioning saga
+  compensates as for any failed step).
+- Every view passes `reverify_actor=True`. The writes the views make
+  themselves — workspace PATCH (name, slug, settings, the security block:
+  `connectors_allowed`, `require_mfa`, ...) and the member / invitation
+  name edits — now happen under `lock_workspace` after the same re-check.
+- With the re-check on, a decline or revoke whose workspace was
+  soft-deleted after the door answers `error.403.forbidden_workspace`;
+  without it (host callers) such a request stays declinable as before.
+- Not covered: the follow-ups of a security PATCH that run after it
+  commits (the `require_mfa` sweep, lifting `no_mfa` suspensions), and the
+  invitee's own transitions, which need no mandate.
+- Regenerated contract: `error.403.role_exceeds_inviter_rank` is listed
+  only on the endpoints that hand out or act on a role.
+
+### Host doors
+
+The default keeps 0.42.0's behaviour on purpose: a host door that calls
+these services on its own domain rule (for example a resident inviting
+their household without `members.invite`) is not re-checked by the
+library, which cannot know that rule. Such a door must re-check its rule
+inside the same transaction after `lock_workspace` (or a host lock that
+takes it first) before calling the service.
 
 ## [0.42.0] — 2026-12-02
 

@@ -23,6 +23,9 @@ import pytest
 from django.db import connection, transaction
 from django.utils import timezone
 
+from stapel_core.comm.registry import function_registry
+from stapel_core.verification import grant_verification
+
 from stapel_workspaces import services
 from stapel_workspaces.errors import (
     ERR_403_FORBIDDEN_WORKSPACE,
@@ -33,6 +36,7 @@ from stapel_workspaces.models import (
     JoinRequest,
     JoinRequestStatus,
     Role,
+    Workspace,
     WorkspaceInvitation,
     WorkspaceMember,
 )
@@ -297,3 +301,78 @@ def test_a_mandate_that_survives_the_wait_still_acts(org):
     )
     assert resp.status_code == 201, resp.content
     assert WorkspaceInvitation.objects.filter(email="late@example.com").exists()
+
+
+def test_removed_admin_cannot_rename_the_workspace(org):
+    ws, owner, admin, admin_row = org
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).patch(f"{BASE}/{ws.id}", {"name": "Taken"}, format="json"),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_FORBIDDEN_WORKSPACE
+    assert Workspace.objects.get(pk=ws.pk).name == "Pine Hill"
+
+
+def test_demoted_admin_cannot_change_security_settings(org):
+    ws, owner, admin, admin_row = org
+    grant_verification(user_id=str(admin.pk), scope="sensitive", max_age=300)
+    resp = _interleave(
+        ws.pk,
+        _demote(admin_row, owner),
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}",
+            {"settings": {"security": {"connectors_allowed": False}}},
+            format="json",
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_MISSING_CAPABILITY
+    stored = Workspace.objects.get(pk=ws.pk).settings or {}
+    assert "connectors_allowed" not in stored.get("security", {})
+
+
+def test_removed_admin_cannot_rename_a_member(org, monkeypatch):
+    ws, owner, admin, admin_row = org
+    target = _user("target")
+    _join(ws, target, Role.MEMBER)
+    writes = []
+    monkeypatch.setattr(services, "set_profile_display_name", lambda *a: writes.append(a))
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}/members/{target.pk}/name",
+            {"display_name": "Someone Else"}, format="json",
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert writes == []
+
+
+def test_demoted_admin_cannot_reset_a_password(org):
+    ws, owner, admin, admin_row = org
+    target = _user("target")
+    row = _join(ws, target, Role.MEMBER)
+    WorkspaceMember.objects.filter(pk=row.pk).update(provisioned=True)
+    grant_verification(user_id=str(admin.pk), scope="sensitive", max_age=300)
+    calls = []
+    function_registry.register(
+        services.ADMIN_RESET_PASSWORD,
+        lambda payload: calls.append(payload) or {"sessions_revoked": 0},
+    )
+    try:
+        resp = _interleave(
+            ws.pk,
+            _demote(admin_row, owner),
+            lambda: _client(admin).post(
+                f"{BASE}/{ws.id}/members/{target.pk}/password/reset", {}, format="json"
+            ),
+        )
+    finally:
+        function_registry._providers.pop(services.ADMIN_RESET_PASSWORD, None)
+        function_registry._schemas.pop(services.ADMIN_RESET_PASSWORD, None)
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_MISSING_CAPABILITY
+    assert calls == []

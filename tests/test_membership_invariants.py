@@ -144,14 +144,14 @@ class TestLastOwnerIsDecidedUnderTheLock:
         """
         real = services.change_member_role
 
-        def demote_the_other_first(*, member, new_role, actor):
+        def demote_the_other_first(*, member, new_role, actor, **opts):
             services.change_member_role = real  # once, not on the retry
             real(
                 member=two_owners.second_member,
                 new_role=Role.ADMIN,
                 actor=two_owners.owner,
             )
-            return real(member=member, new_role=new_role, actor=actor)
+            return real(member=member, new_role=new_role, actor=actor, **opts)
 
         monkeypatch.setattr(
             services, "change_member_role", demote_the_other_first, raising=False
@@ -173,10 +173,10 @@ class TestLastOwnerIsDecidedUnderTheLock:
     ):
         real = services.remove_member
 
-        def remove_the_other_first(*, member, actor):
+        def remove_the_other_first(*, member, actor, **opts):
             services.remove_member = real
             real(member=two_owners.second_member, actor=two_owners.owner)
-            return real(member=member, actor=actor)
+            return real(member=member, actor=actor, **opts)
 
         monkeypatch.setattr(
             services, "remove_member", remove_the_other_first, raising=False

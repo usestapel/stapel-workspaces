@@ -243,20 +243,40 @@ inside it:
   the member. It lives here because every input is this module's own rows
   (membership, invitation, request, removal); a host's finer reason (a
   domain link ended) stays in the host.
-- **The actor's mandate is re-checked under the lock (0.42.1).** Every
-  write a member makes on others — `invite_members`, `revoke_invitation`,
-  `resend_invitation(actor=)`, `change_member_role`, `remove_member`,
+- **The library's doors re-check the actor's mandate under the lock
+  (0.42.1).** A door checks "may YOU" before the service takes
+  `lock_workspace`; a removal, demotion or suspension of the actor that
+  commits in between used to let the write through. The services take an
+  opt-in `reverify_actor=True` (default `False`): `invite_members`,
+  `revoke_invitation`, `change_member_role`, `remove_member`,
   `approve_join_request`, `decline_join_request`, `rotate_join_code`,
-  `disable_join_code`, `delete_workspace`, the provisioning saga's
-  membership step — re-reads the actor's membership after
-  `lock_workspace` (and locks the row): admitted, the operation's
-  capability, the owner-only gate, the rank ceiling for the roles handed
-  out and acted on. A removal, demotion or suspension that committed after
-  the door's check refuses the write with `services.ActorMandateLost`
+  `disable_join_code`, `delete_workspace`, `provision_member` (the saga's
+  membership step) and `reset_member_password` (the auth call is made under
+  the lock). `resend_invitation(actor=)` re-checks when an actor is given.
+  With it, the actor's membership is re-read and locked after
+  `lock_workspace` — admitted (accepted, not suspended, live workspace),
+  the `require_mfa` policy as a pure read (never asking auth, never
+  suspending inside a transaction that may roll back), the operation's
+  capability, the owner-only gate, the rank ceiling for roles handed out
+  and acted on — and a lost mandate raises `services.ActorMandateLost`
   (`error_key` + `params` = the door's own 403). `actor=None` is a system
-  write; a member removing their own row (leaving) needs no mandate. A host
-  door calling these services catches `ActorMandateLost` and need not
-  re-check the actor in its hooks.
+  write; a member removing their own row (leaving) needs no mandate. Every
+  view of this module passes it; the view-side writes (workspace PATCH incl.
+  the security block, member and invitation name edits) take the lock and
+  re-check themselves.
+- **Host doors keep their own authority, and their own check.** The
+  default (`reverify_actor=False`) behaves exactly as 0.42.0: a host door
+  that calls these services on a domain rule of its own (a resident who
+  may invite their household without `members.invite`) is not re-checked
+  by the library, because the library cannot know that rule. Such a door
+  MUST re-check its own rule inside the same transaction, after
+  `lock_workspace` (or a host lock that takes it first), before calling
+  the service — otherwise the same race is open in the host.
+- **Not re-checked under the lock** (the door's check only): reads, the
+  invitee's own transitions (accept, decline an invitation, cancel a join
+  request, which need no mandate), and the security block's follow-ups that
+  run after the PATCH commits (`enforce_require_mfa` sweep, lifting
+  `no_mfa` suspensions, the audit record).
 
 Payloads (`WorkspaceInvitation.payload`, `JoinRequest.payload`) are opaque
 JSON objects (`PAYLOAD_MAX_BYTES`), shown to the workspace's deciders and to

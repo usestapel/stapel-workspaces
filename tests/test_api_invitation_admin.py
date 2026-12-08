@@ -548,7 +548,7 @@ class TestRevokeIsCompareAndSet:
     def test_view_reports_the_winner_not_a_500(self, admin_client, org, monkeypatch):
         """A lost race is a keyed 400 the admin can read, not a crash."""
 
-        def always_lost(*, invitation, revoked_by):
+        def always_lost(*, invitation, revoked_by, **opts):
             invitation.accepted_at = timezone.now()
             invitation.save(update_fields=["accepted_at"])
             raise ValueError("invitation is not pending")
