@@ -243,6 +243,20 @@ inside it:
   the member. It lives here because every input is this module's own rows
   (membership, invitation, request, removal); a host's finer reason (a
   domain link ended) stays in the host.
+- **The actor's mandate is re-checked under the lock (0.42.1).** Every
+  write a member makes on others — `invite_members`, `revoke_invitation`,
+  `resend_invitation(actor=)`, `change_member_role`, `remove_member`,
+  `approve_join_request`, `decline_join_request`, `rotate_join_code`,
+  `disable_join_code`, `delete_workspace`, the provisioning saga's
+  membership step — re-reads the actor's membership after
+  `lock_workspace` (and locks the row): admitted, the operation's
+  capability, the owner-only gate, the rank ceiling for the roles handed
+  out and acted on. A removal, demotion or suspension that committed after
+  the door's check refuses the write with `services.ActorMandateLost`
+  (`error_key` + `params` = the door's own 403). `actor=None` is a system
+  write; a member removing their own row (leaving) needs no mandate. A host
+  door calling these services catches `ActorMandateLost` and need not
+  re-check the actor in its hooks.
 
 Payloads (`WorkspaceInvitation.payload`, `JoinRequest.payload`) are opaque
 JSON objects (`PAYLOAD_MAX_BYTES`), shown to the workspace's deciders and to

@@ -1,0 +1,299 @@
+"""The acting member's mandate, re-checked under the workspace lock (PostgreSQL).
+
+A write door checks "may YOU" against the actor's membership before it
+calls the service; the service then waits for the workspace lock. A
+concurrent removal, demotion or suspension of that actor that holds the
+lock commits in between. These tests make that interleaving exact:
+
+1. T1 takes the workspace lock and strips the actor's mandate, then holds.
+2. T2 sends the actor's HTTP request. The door reads the last COMMITTED
+   membership (still the old one), passes, and the service blocks on the
+   workspace lock; the test waits until PostgreSQL reports T2 waiting.
+3. T1 commits; T2 resumes inside the lock.
+
+T2 must be refused with the 403 the door would give now, and write nothing.
+
+Run: ``STAPEL_WORKSPACES_TEST_DATABASE=postgres pytest -m postgres``.
+"""
+
+import threading
+import time
+
+import pytest
+from django.db import connection, transaction
+from django.utils import timezone
+
+from stapel_workspaces import services
+from stapel_workspaces.errors import (
+    ERR_403_FORBIDDEN_WORKSPACE,
+    ERR_403_MEMBERSHIP_SUSPENDED,
+    ERR_403_MISSING_CAPABILITY,
+)
+from stapel_workspaces.models import (
+    JoinRequest,
+    JoinRequestStatus,
+    Role,
+    WorkspaceInvitation,
+    WorkspaceMember,
+)
+
+pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
+
+BASE = "/workspaces/api/workspaces/v1"
+
+
+@pytest.fixture(autouse=True)
+def _postgres_only():
+    if connection.vendor != "postgresql":
+        pytest.fail("run with STAPEL_WORKSPACES_TEST_DATABASE=postgres (marker 'postgres')")
+
+
+def _user(name):
+    from stapel_core.django.users.models import User
+
+    return User.objects.create_user(
+        username=name, email=f"{name}@example.com", password="testpass-1234"
+    )
+
+
+def _client(user):
+    from rest_framework.test import APIClient
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _join(ws, user, role):
+    return WorkspaceMember.objects.create(
+        workspace=ws, user=user, role=role, accepted_at=timezone.now()
+    )
+
+
+def _lock_waiters() -> int:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+        return cursor.fetchone()[0]
+
+
+def _interleave(workspace_id, revoke, act):
+    """Run *revoke* under the workspace lock, *act* blocked behind it.
+
+    Returns whatever *act* returned (or raised, as the exception object).
+    """
+    locked = threading.Event()
+    release = threading.Event()
+    failures = []
+    result = {}
+
+    def holder():
+        try:
+            with transaction.atomic():
+                services.lock_workspace(workspace_id)
+                revoke()
+                locked.set()
+                assert release.wait(20), "the acting request never queued"
+        except Exception as exc:  # noqa: BLE001 - surfaced below
+            failures.append(exc)
+            locked.set()
+        finally:
+            connection.close()
+
+    def actor():
+        try:
+            result["value"] = act()
+        except Exception as exc:  # noqa: BLE001 - the outcome is the subject
+            result["value"] = exc
+        finally:
+            connection.close()
+
+    t1 = threading.Thread(target=holder)
+    t1.start()
+    assert locked.wait(20)
+    t2 = threading.Thread(target=actor)
+    t2.start()
+    deadline = time.monotonic() + 20
+    while _lock_waiters() < 1:
+        assert t2.is_alive(), f"the acting request finished unblocked: {result}"
+        assert time.monotonic() < deadline, "the acting request never reached the lock"
+        time.sleep(0.01)
+    release.set()
+    t1.join(20)
+    t2.join(20)
+    assert not failures, failures
+    return result["value"]
+
+
+@pytest.fixture
+def org():
+    owner = _user("owner")
+    ws = services.create_workspace(user=owner, name="Pine Hill", type="work")
+    admin = _user("admin")
+    admin_row = _join(ws, admin, Role.ADMIN)
+    return ws, owner, admin, admin_row
+
+
+def _remove(row, by):
+    return lambda: services.remove_member(
+        member=WorkspaceMember.objects.get(pk=row.pk), actor=by
+    )
+
+
+def _demote(row, by, role=Role.MEMBER):
+    return lambda: services.change_member_role(
+        member=WorkspaceMember.objects.get(pk=row.pk), new_role=role, actor=by
+    )
+
+
+def _suspend(row):
+    return lambda: WorkspaceMember.objects.filter(pk=row.pk).update(
+        suspended_at=timezone.now(), suspension_reason="manual"
+    )
+
+
+def _key(resp):
+    return resp.json()["localizable_error"]
+
+
+def test_removed_admin_cannot_invite(org):
+    ws, owner, admin, admin_row = org
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).post(
+            f"{BASE}/{ws.id}/members/invite",
+            {"emails": ["late@example.com"], "role": Role.MEMBER},
+            format="json",
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_FORBIDDEN_WORKSPACE
+    assert not WorkspaceInvitation.objects.filter(email="late@example.com").exists()
+
+
+def test_demoted_admin_cannot_change_a_role(org):
+    ws, owner, admin, admin_row = org
+    target = _user("target")
+    _join(ws, target, Role.MEMBER)
+    resp = _interleave(
+        ws.pk,
+        _demote(admin_row, owner),
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}/members/{target.pk}", {"role": Role.ADMIN}, format="json"
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_MISSING_CAPABILITY
+    assert WorkspaceMember.objects.get(workspace=ws, user=target).role == Role.MEMBER
+
+
+def test_suspended_admin_cannot_remove_a_member(org):
+    ws, owner, admin, admin_row = org
+    target = _user("target")
+    _join(ws, target, Role.MEMBER)
+    resp = _interleave(
+        ws.pk,
+        _suspend(admin_row),
+        lambda: _client(admin).delete(f"{BASE}/{ws.id}/members/{target.pk}"),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_MEMBERSHIP_SUSPENDED
+    assert WorkspaceMember.objects.filter(workspace=ws, user=target).exists()
+
+
+def test_demoted_owner_cannot_remove_another_owner(org):
+    ws, owner, _admin, _admin_row = org
+    second = _user("second")
+    second_row = _join(ws, second, Role.OWNER)
+    # A third owner, so the last-owner invariant cannot be what refuses.
+    _join(ws, _user("third"), Role.OWNER)
+    owner_row = WorkspaceMember.objects.get(workspace=ws, user=owner)
+    resp = _interleave(
+        ws.pk,
+        _demote(owner_row, second, role=Role.ADMIN),
+        lambda: _client(owner).delete(f"{BASE}/{ws.id}/members/{second.pk}"),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_FORBIDDEN_WORKSPACE
+    second_row.refresh_from_db()
+    assert second_row.role == Role.OWNER
+
+
+def test_demoted_admin_cannot_approve_a_join_request(org):
+    ws, owner, admin, admin_row = org
+    person = _user("person")
+    jr, _ = services.submit_join_request(workspace=ws, user=person, payload={})
+    resp = _interleave(
+        ws.pk,
+        _demote(admin_row, owner),
+        lambda: _client(admin).post(
+            f"{BASE}/{ws.id}/join-requests/{jr.pk}/approve", {}, format="json"
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert _key(resp) == ERR_403_MISSING_CAPABILITY
+    assert JoinRequest.objects.get(pk=jr.pk).status == JoinRequestStatus.PENDING
+    assert not WorkspaceMember.objects.filter(workspace=ws, user=person).exists()
+
+
+def test_removed_admin_cannot_decline_a_join_request(org):
+    ws, owner, admin, admin_row = org
+    person = _user("person")
+    jr, _ = services.submit_join_request(workspace=ws, user=person, payload={})
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).post(
+            f"{BASE}/{ws.id}/join-requests/{jr.pk}/decline", {}, format="json"
+        ),
+    )
+    assert resp.status_code == 403, resp.content
+    assert JoinRequest.objects.get(pk=jr.pk).status == JoinRequestStatus.PENDING
+
+
+def test_removed_admin_cannot_revoke_an_invitation(org):
+    ws, owner, admin, admin_row = org
+    (inv,) = services.invite_members(
+        workspace=ws, emails=["guest@example.com"], role=Role.MEMBER, invited_by=owner
+    )
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).post(f"{BASE}/{ws.id}/invitations/{inv.pk}/revoke"),
+    )
+    assert resp.status_code == 403, resp.content
+    inv.refresh_from_db()
+    assert inv.revoked_at is None
+
+
+def test_removed_admin_cannot_rotate_the_join_code(org):
+    ws, owner, admin, admin_row = org
+    resp = _interleave(
+        ws.pk,
+        _remove(admin_row, owner),
+        lambda: _client(admin).post(f"{BASE}/{ws.id}/join-code/rotate"),
+    )
+    assert resp.status_code == 403, resp.content
+    ws.refresh_from_db()
+    assert ws.join_code is None
+
+
+def test_a_mandate_that_survives_the_wait_still_acts(org):
+    """Control: the lock wait itself refuses nothing."""
+    ws, owner, admin, _admin_row = org
+    bystander = _user("bystander")
+    bystander_row = _join(ws, bystander, Role.MEMBER)
+    resp = _interleave(
+        ws.pk,
+        _demote(bystander_row, owner, role=Role.VIEWER),
+        lambda: _client(admin).post(
+            f"{BASE}/{ws.id}/members/invite",
+            {"emails": ["late@example.com"], "role": Role.MEMBER},
+            format="json",
+        ),
+    )
+    assert resp.status_code == 201, resp.content
+    assert WorkspaceInvitation.objects.filter(email="late@example.com").exists()

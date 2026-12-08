@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.42.1] — 2026-12-09
+
+Patch, no migration, no consumer edit required. Same floor
+`stapel-core>=0.100.0`.
+
+### Fixed — the acting member's mandate is re-checked under the workspace lock
+
+The doors checked the actor's capability before the service took
+`lock_workspace`, and the services never looked at the actor again. A
+removal, demotion or suspension of that admin committing in between let
+the write through: a removed admin still invited, approved a join request,
+changed a role or removed a member (reproduced on PostgreSQL with a
+deterministic interleaving: the stale request passes the door, waits on
+the lock, and resumes after the demotion commits).
+
+- `invite_members`, `revoke_invitation`, `resend_invitation`,
+  `change_member_role`, `remove_member`, `approve_join_request`,
+  `decline_join_request`, `rotate_join_code`, `disable_join_code`,
+  `delete_workspace` and the provisioning saga's membership step re-read
+  (and lock) the actor's membership after the workspace lock: admitted
+  (accepted, not suspended, through the MFA door), the operation's
+  capability, the owner-only gate, and the rank ceiling for the roles
+  handed out and acted on.
+- A lost mandate raises `services.ActorMandateLost` (`error_key`,
+  `params`); the views answer the door's own 403 —
+  `error.403.forbidden_workspace`, `error.403.membership_suspended`,
+  `error.403.missing_capability` or `error.403.role_exceeds_inviter_rank`
+  — and nothing is written (the provisioning saga compensates as for any
+  failed step).
+- `revoke_invitation` now takes the workspace lock before the invitation
+  row (the order every membership write takes).
+- `resend_invitation(*, invitation, actor=None)`: new optional keyword; the
+  view passes the caller. `actor=None` everywhere means a system write with
+  no mandate to check; a member removing their own row needs none.
+- Regenerated contract: the 403 lists of the affected endpoints name every
+  key the lock can answer.
+
 ## [0.42.0] — 2026-12-02
 
 Minor, no migration, no consumer edit required: a 0.41 host that sets

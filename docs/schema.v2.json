@@ -491,7 +491,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {
@@ -1087,7 +1088,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {
@@ -1219,7 +1221,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {
@@ -1354,7 +1357,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {
@@ -1429,7 +1433,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {
@@ -1882,7 +1887,8 @@
             "x-stapel-errors": [
               "error.403.forbidden_workspace",
               "error.403.membership_suspended",
-              "error.403.missing_capability"
+              "error.403.missing_capability",
+              "error.403.role_exceeds_inviter_rank"
             ]
           },
           "404": {

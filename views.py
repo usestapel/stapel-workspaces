@@ -224,6 +224,11 @@ def _capability_check(membership, capability: str):
     return None
 
 
+def _mandate_lost(lost: "services.ActorMandateLost"):
+    """The door's 403, decided again under the workspace lock."""
+    return StapelErrorResponse(403, lost.error_key, params=lost.params or None)
+
+
 def _rank_check(actor_role: str, target_role: str):
     """403 when *target_role* outranks *actor_role* (rank-gard).
 
@@ -963,6 +968,8 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
             services.delete_workspace(workspace=ws, actor=request.user)
         except services.WorkspaceDeletionRefused as refusal:
             return StapelErrorResponse(409, refusal.code)
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except Workspace.DoesNotExist:
             return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
         return StapelResponse(status=status.HTTP_204_NO_CONTENT)
@@ -1102,6 +1109,8 @@ class MemberInviteView(BillingSeamMixin, SerializerSeamsMixin, APIView):
                 invited_by=request.user,
                 display_name=getattr(data, "display_name", None),
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except entitlements.EntitlementDenied as denied:
             limit = denied.result.limit
             return StapelErrorResponse(
@@ -1317,6 +1326,8 @@ class InvitationRevokeView(WorkspaceInvitationActionView):
             return err
         try:
             inv = services.revoke_invitation(invitation=inv, revoked_by=request.user)
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except ValueError:
             # Lost the compare-and-set: a terminal transition committed
             # between the check above and the row lock.
@@ -1383,7 +1394,9 @@ class InvitationResendView(WorkspaceInvitationActionView):
         if remaining:
             return _resend_cooldown_response(remaining)
         try:
-            inv = services.resend_invitation(invitation=inv)
+            inv = services.resend_invitation(invitation=inv, actor=request.user)
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except entitlements.EntitlementDenied as denied:
             # Lost the seat race: the plan filled up between the check
             # above and the reservation inside the lock.
@@ -1484,6 +1497,8 @@ class MemberProvisionView(BillingSeamMixin, SerializerSeamsMixin, APIView):
                 display_name=getattr(data, "display_name", None),
                 email=getattr(data, "email", None),
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except entitlements.EntitlementDenied:
             # The per-user debit was refused (e.g. insufficient credits).
             return StapelErrorResponse(402, ERR_402_ENTITLEMENT_REQUIRED)
@@ -1582,6 +1597,8 @@ class MemberDetailView(SerializerSeamsMixin, APIView):
             member = services.change_member_role(
                 member=member, new_role=new_role, actor=request.user
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except services.LastOwnerError:
             return StapelErrorResponse(403, ERR_403_LAST_OWNER)
         except WorkspaceMember.DoesNotExist:
@@ -1623,6 +1640,8 @@ class MemberDetailView(SerializerSeamsMixin, APIView):
             workspace, removed_user, removed_role = services.remove_member(
                 member=member, actor=request.user
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except services.LastOwnerError:
             return StapelErrorResponse(403, ERR_403_LAST_OWNER)
         except WorkspaceMember.DoesNotExist:
@@ -2643,6 +2662,8 @@ class JoinCodeView(_JoinCodeBase):
             return err
         try:
             services.disable_join_code(workspace=ws, actor=request.user)
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except Workspace.DoesNotExist:
             return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
         return StapelResponse(status=status.HTTP_204_NO_CONTENT)
@@ -2659,6 +2680,8 @@ class JoinCodeRotateView(_JoinCodeBase):
             return err
         try:
             code = services.rotate_join_code(workspace=ws, actor=request.user)
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except Workspace.DoesNotExist:
             return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
         return StapelResponse(
@@ -2962,6 +2985,8 @@ class JoinRequestApproveView(_WorkspaceJoinRequestActionView):
             jr, _member = services.approve_join_request(
                 join_request=jr, actor=request.user, role=role
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except services.JoinRequestNotPending:
             return StapelErrorResponse(409, ERR_409_JOIN_REQUEST_NOT_PENDING)
         except HookRefused as refusal:
@@ -3006,6 +3031,8 @@ class JoinRequestDeclineView(_WorkspaceJoinRequestActionView):
                 actor=request.user,
                 reason=getattr(ser.validated_data, "reason", "") or "",
             )
+        except services.ActorMandateLost as lost:
+            return _mandate_lost(lost)
         except services.JoinRequestNotPending:
             return StapelErrorResponse(409, ERR_409_JOIN_REQUEST_NOT_PENDING)
         return StapelResponse(self.get_response_serializer_class()(_join_request_to_dto(jr)))

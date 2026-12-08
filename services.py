@@ -341,7 +341,8 @@ def delete_workspace(*, workspace: Workspace, actor) -> Workspace:
 
     Raises :class:`WorkspaceDeletionRefused` for the cases
     :func:`deletion_block_reason` names, and ``Workspace.DoesNotExist`` when
-    the row disappeared between the caller's read and the lock.
+    the row disappeared between the caller's read and the lock, and
+    :class:`ActorMandateLost` when *actor* is no longer an owner under it.
     """
     reason = deletion_block_reason(workspace)
     if reason:
@@ -349,6 +350,7 @@ def delete_workspace(*, workspace: Workspace, actor) -> Workspace:
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
+    _reverify_actor(locked.pk, actor, owner=True)
     # Counted before the write: a subscriber sizing its own cleanup needs
     # this number and cannot ask for it afterwards.
     member_count = WorkspaceMember.objects.active().filter(workspace=locked).count()
@@ -677,6 +679,86 @@ def lock_workspace(workspace) -> Workspace | None:
     )
 
 
+class ActorMandateLost(Exception):
+    """The acting member no longer holds the mandate this write needs.
+
+    Raised under :func:`lock_workspace` when the actor was removed,
+    suspended or demoted after the door checked them and before the write
+    got the lock. ``error_key``/``params`` are the 403 the door itself
+    would answer now; views render them as is.
+    """
+
+    def __init__(self, error_key: str, params: dict | None = None):
+        self.error_key = error_key
+        self.params = params or {}
+        super().__init__(error_key)
+
+
+def _reverify_actor(
+    workspace_id,
+    actor,
+    capability: str | None = None,
+    *,
+    grants=(),
+    touches=(),
+    owner: bool = False,
+) -> WorkspaceMember | None:
+    """Re-read *actor*'s mandate inside the caller's workspace lock.
+
+    The door's capability check reads the membership before the service
+    takes :func:`lock_workspace`; a removal, demotion or suspension of the
+    actor committed in between would otherwise still let the write through.
+    Every membership write takes the workspace lock first, so the row read
+    here (and locked, against writers that touch only the member row) is
+    the mandate at the moment of the write.
+
+    Checks, in the door's order: an admitted membership (accepted, not
+    suspended, through the MFA door), *capability*, the owner-only gate
+    when *owner*, and the rank ceiling for every role in *grants* (handed
+    out) and *touches* (acted on). ``actor=None`` is a system write with no
+    mandate to check. Raises :class:`ActorMandateLost`; returns the row.
+    """
+    from .capabilities import role_exceeds_rank, role_has_capability
+    from .errors import (
+        ERR_403_FORBIDDEN_WORKSPACE,
+        ERR_403_MEMBERSHIP_SUSPENDED,
+        ERR_403_MISSING_CAPABILITY,
+        ERR_403_ROLE_EXCEEDS_INVITER_RANK,
+    )
+    from .permissions import role_at_least
+
+    if actor is None:
+        return None
+    actor_id = getattr(actor, "pk", actor)
+    membership = (
+        WorkspaceMember.objects.select_for_update(of=("self",))
+        .filter(
+            workspace_id=getattr(workspace_id, "pk", workspace_id),
+            user_id=actor_id,
+            workspace__deleted_at__isnull=True,
+        )
+        .accepted()
+        .first()
+    )
+    if membership is None:
+        raise ActorMandateLost(ERR_403_FORBIDDEN_WORKSPACE)
+    if membership.suspended_at is not None:
+        raise ActorMandateLost(
+            ERR_403_MEMBERSHIP_SUSPENDED,
+            {"reason": membership.suspension_reason},
+        )
+    if mfa_admission_blocked(membership):
+        raise ActorMandateLost(ERR_403_FORBIDDEN_WORKSPACE)
+    if capability and not role_has_capability(membership.role, capability):
+        raise ActorMandateLost(ERR_403_MISSING_CAPABILITY, {"capability": capability})
+    if owner and not role_at_least(membership.role, Role.OWNER):
+        raise ActorMandateLost(ERR_403_FORBIDDEN_WORKSPACE)
+    for role in (*grants, *touches):
+        if role and role_exceeds_rank(role, membership.role):
+            raise ActorMandateLost(ERR_403_ROLE_EXCEEDS_INVITER_RANK, {"role": str(role)})
+    return membership
+
+
 @transaction.atomic
 def invite_members(
     *,
@@ -698,11 +780,14 @@ def invite_members(
 
     Raises :class:`~stapel_workspaces.entitlements.EntitlementDenied` when
     the plan cannot carry the batch, and ``Workspace.DoesNotExist`` when
-    the workspace disappeared between the view's read and the lock.
+    the workspace disappeared between the view's read and the lock, and
+    :class:`ActorMandateLost` when *invited_by* no longer holds
+    ``members.invite`` (or the rank for *role*) once the lock is taken.
     """
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
+    _reverify_actor(locked.pk, invited_by, "members.invite", grants=(role,))
     emails = list(emails or ())
     phones = list(phones or ())
     verdict = check_org_entitlement(
@@ -1325,8 +1410,14 @@ def revoke_invitation(
     revoked-and-accepted row.
 
     Raises ``ValueError`` when the invitation is no longer actionable; the
-    view maps it to the state error the caller can read.
+    view maps it to the state error the caller can read, and
+    :class:`ActorMandateLost` when *revoked_by* lost ``members.invite``
+    before the workspace lock was taken.
     """
+    # Workspace row first, invitation row second (see lock_workspace).
+    if lock_workspace(invitation.workspace_id) is None:
+        raise ValueError("workspace is gone")
+    _reverify_actor(invitation.workspace_id, revoked_by, "members.invite")
     locked = (
         WorkspaceInvitation.objects.select_for_update()
         .unresolved()
@@ -1416,7 +1507,9 @@ def resend_cooldown_remaining(invitation: WorkspaceInvitation) -> int:
     return max(1, int(remaining + 0.999)) if remaining > 0 else 0
 
 
-def resend_invitation(*, invitation: WorkspaceInvitation) -> WorkspaceInvitation:
+def resend_invitation(
+    *, invitation: WorkspaceInvitation, actor=None
+) -> WorkspaceInvitation:
     """Re-deliver an invitation: extend the TTL, mail it again (#109).
 
     The reason an admin resends is almost always that the first letter
@@ -1449,6 +1542,10 @@ def resend_invitation(*, invitation: WorkspaceInvitation) -> WorkspaceInvitation
     :class:`~stapel_workspaces.entitlements.EntitlementDenied` is raised
     when it no longer fits. The view's own check answers the admin early;
     this one is what a batch of simultaneous resends has to pass.
+
+    *actor* (optional; the view passes the caller) is re-checked for
+    ``members.invite`` under the lock, raising :class:`ActorMandateLost`;
+    ``None`` is a system resend.
     """
     with transaction.atomic():
         # Workspace row first, invitation row second — the lock order every
@@ -1457,6 +1554,7 @@ def resend_invitation(*, invitation: WorkspaceInvitation) -> WorkspaceInvitation
         workspace = lock_workspace(invitation.workspace_id)
         if workspace is None:
             raise ValueError("workspace is gone")
+        _reverify_actor(workspace.pk, actor, "members.invite")
         locked = (
             WorkspaceInvitation.objects.select_for_update()
             .unresolved()
@@ -1682,8 +1780,10 @@ def change_member_role(*, member: WorkspaceMember, new_role: str, actor):
     administer, recoverable only by hand in the database.
 
     Raises :class:`LastOwnerError` when this write would take the last
-    owner away, and ``WorkspaceMember.DoesNotExist`` when the row (or the
-    workspace) went away first. Returns the saved member.
+    owner away, ``WorkspaceMember.DoesNotExist`` when the row (or the
+    workspace) went away first, and :class:`ActorMandateLost` when *actor*
+    no longer holds ``members.role.change``, the owner-only gate, or the
+    rank for both roles once the lock is taken. Returns the saved member.
     """
     if lock_workspace(member.workspace_id) is None:
         raise WorkspaceMember.DoesNotExist("workspace is gone")
@@ -1695,6 +1795,14 @@ def change_member_role(*, member: WorkspaceMember, new_role: str, actor):
     )
     if locked is None:
         raise WorkspaceMember.DoesNotExist("member is gone")
+    _reverify_actor(
+        locked.workspace_id,
+        actor,
+        "members.role.change",
+        grants=(new_role,),
+        touches=(locked.role,),
+        owner=Role.OWNER in (new_role, locked.role),
+    )
     if locked.role == Role.OWNER and new_role != Role.OWNER:
         _assert_another_owner(locked)
     old_role = locked.role
@@ -1735,8 +1843,12 @@ def remove_member(*, member: WorkspaceMember, actor):
     two writes that were each valid against a workspace that no longer
     existed by the time they landed.
 
-    Raises :class:`LastOwnerError` / ``WorkspaceMember.DoesNotExist``.
-    Returns ``(workspace, user, role)`` of the membership that was removed.
+    Raises :class:`LastOwnerError` / ``WorkspaceMember.DoesNotExist``, and
+    :class:`ActorMandateLost` when *actor* no longer holds
+    ``members.remove`` (the owner-only gate for an owner, the rank over
+    the member's role) once the lock is taken. A member removing their own
+    row (leaving) needs no mandate. Returns ``(workspace, user, role)`` of
+    the membership that was removed.
     """
     if lock_workspace(member.workspace_id) is None:
         raise WorkspaceMember.DoesNotExist("workspace is gone")
@@ -1748,6 +1860,14 @@ def remove_member(*, member: WorkspaceMember, actor):
     )
     if locked is None:
         raise WorkspaceMember.DoesNotExist("member is gone")
+    if str(getattr(actor, "pk", actor)) != str(locked.user_id):
+        _reverify_actor(
+            locked.workspace_id,
+            actor,
+            "members.remove",
+            touches=(locked.role,),
+            owner=locked.role == Role.OWNER,
+        )
     if locked.role == Role.OWNER:
         _assert_another_owner(locked)
     workspace = locked.workspace
@@ -2262,6 +2382,9 @@ def _complete_provision(
             from .errors import ERR_404_WORKSPACE_NOT_FOUND
 
             raise ProvisionError(ERR_404_WORKSPACE_NOT_FOUND)
+        # The provisioner's mandate at the moment of the write; losing it
+        # fails this step like any other (the saga compensates).
+        _reverify_actor(locked.pk, provisioned_by, "members.provision", grants=(role,))
         verdict = check_org_entitlement(
             locked,
             ENT_MEMBERS_MAX,
@@ -3222,6 +3345,7 @@ def rotate_join_code(*, workspace: Workspace, actor) -> str:
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
+    _reverify_actor(locked.pk, actor, "members.join_code.manage")
     for _ in range(8):
         code = _mint_join_code()
         try:
@@ -3244,6 +3368,7 @@ def disable_join_code(*, workspace: Workspace, actor) -> None:
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
+    _reverify_actor(locked.pk, actor, "members.join_code.manage")
     if locked.join_code is None:
         return
     Workspace.objects.filter(pk=locked.pk).update(
@@ -3379,13 +3504,16 @@ def approve_join_request(
 
     Raises :class:`JoinRequestNotPending` (a concurrent decision got there
     first — approving twice creates nothing twice), ``EntitlementDenied``,
-    ``ValueError`` when the workspace is gone, and whatever the hook raises.
+    ``ValueError`` when the workspace is gone, :class:`ActorMandateLost`
+    when *actor* no longer holds ``members.requests.decide`` (or the rank
+    for *role*) under the lock, and whatever the hook raises.
     """
     from .hooks import run_join_request_approve_hook
 
     workspace = lock_workspace(join_request.workspace_id)
     if workspace is None:
         raise ValueError("workspace is gone")
+    _reverify_actor(workspace.pk, actor, "members.requests.decide", grants=(role,))
     locked = _lock_pending_request(join_request)
     user = locked.user
     now = timezone.now()
@@ -3470,7 +3598,13 @@ def approve_join_request(
 
 @transaction.atomic
 def decline_join_request(*, join_request: JoinRequest, actor, reason: str = "") -> JoinRequest:
-    """An admin says no. The reason is shown to the requester."""
+    """An admin says no. The reason is shown to the requester.
+
+    Raises :class:`JoinRequestNotPending`, and :class:`ActorMandateLost`
+    when *actor* lost ``members.requests.decide`` before the lock.
+    """
+    lock_workspace(join_request.workspace_id)
+    _reverify_actor(join_request.workspace_id, actor, "members.requests.decide")
     locked = _lock_pending_request(join_request)
     locked.status = JoinRequestStatus.DECLINED
     locked.decided_by = actor
