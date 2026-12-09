@@ -26,7 +26,7 @@ from django.utils import timezone
 from stapel_core.comm.registry import function_registry
 from stapel_core.verification import grant_verification
 
-from stapel_workspaces import services
+from stapel_workspaces import erasure, services
 from stapel_workspaces.errors import (
     ERR_403_FORBIDDEN_WORKSPACE,
     ERR_403_MEMBERSHIP_SUSPENDED,
@@ -483,3 +483,245 @@ def test_a_patch_keeps_a_security_change_made_while_it_waited(org):
     settings = Workspace.objects.get(pk=ws.pk).settings
     assert settings["security"] == {"connectors_allowed": False}
     assert settings["theme"] == "dark"
+
+
+def test_a_patch_echoing_the_old_security_block_does_not_revert_it(org):
+    """An ordinary PATCH carrying the block as the door saw it keeps the new one."""
+    ws, owner, admin, _admin_row = org
+    Workspace.objects.filter(pk=ws.pk).update(
+        settings={"security": {"connectors_allowed": True}}
+    )
+
+    def switch_connectors_off():
+        locked = services.lock_workspace(ws.pk)
+        locked.settings = {"security": {"connectors_allowed": False}}
+        locked.save(update_fields=["settings"])
+
+    resp = _interleave(
+        ws.pk,
+        switch_connectors_off,
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}",
+            {"settings": {"theme": "dark", "security": {"connectors_allowed": True}}},
+            format="json",
+        ),
+    )
+    assert resp.status_code == 200, resp.content
+    settings = Workspace.objects.get(pk=ws.pk).settings
+    assert settings["security"] == {"connectors_allowed": False}
+    assert settings["theme"] == "dark"
+
+
+def test_a_patch_keeps_a_settings_key_written_while_it_waited(org):
+    ws, owner, admin, _admin_row = org
+
+    def set_theme():
+        locked = services.lock_workspace(ws.pk)
+        locked.settings = {"theme": "dark"}
+        locked.save(update_fields=["settings"])
+
+    resp = _interleave(
+        ws.pk,
+        set_theme,
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}", {"settings": {"locale": "en"}}, format="json"
+        ),
+    )
+    assert resp.status_code == 200, resp.content
+    settings = Workspace.objects.get(pk=ws.pk).settings
+    assert settings["theme"] == "dark"
+    assert settings["locale"] == "en"
+
+
+def test_two_admins_switching_mfa_on_sweep_and_record_once(org, monkeypatch):
+    """The second switch finds the policy already on under the lock: no
+    second sweep, no audit line claiming it changed."""
+    ws, owner, admin, _admin_row = org
+    WorkspaceMember.objects.filter(workspace=ws).update(mfa_compliant=True)
+    grant_verification(user_id=str(admin.pk), scope="sensitive", max_age=300)
+    sweeps, recorded = [], []
+    record = services.record_security_settings_change
+
+    def recording(**kwargs):
+        changed = record(**kwargs)
+        recorded.append(changed)
+        return changed
+
+    monkeypatch.setattr(services, "enforce_require_mfa", lambda w: sweeps.append(w.pk))
+    monkeypatch.setattr(services, "record_security_settings_change", recording)
+
+    def first_admin_switches_on():
+        locked = services.lock_workspace(ws.pk)
+        locked.settings = {"security": {"require_mfa": True}}
+        locked.save(update_fields=["settings"])
+
+    resp = _interleave(
+        ws.pk,
+        first_admin_switches_on,
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}",
+            {"settings": {"security": {"require_mfa": True}}},
+            format="json",
+        ),
+    )
+    assert resp.status_code == 200, resp.content
+    assert sweeps == []
+    assert recorded == [{}]
+
+
+def test_lifting_suspensions_waits_for_a_membership_write(org):
+    """A membership write holds the workspace and a member row, then writes
+    another member row; the lift's bulk update must queue on the workspace,
+    not take member rows in its own order and deadlock."""
+    ws, owner, admin, _admin_row = org
+    target_row = _join(ws, _user("target"), Role.MEMBER)
+    held, go, out = threading.Event(), threading.Event(), {}
+
+    def membership_write():
+        try:
+            with transaction.atomic():
+                services.lock_workspace(ws.pk)
+                WorkspaceMember.objects.select_for_update().filter(pk=target_row.pk).first()
+                held.set()
+                go.wait(20)
+                WorkspaceMember.objects.filter(workspace=ws).exclude(
+                    pk=target_row.pk
+                ).update(is_preferred=False)
+            out["write"] = "ok"
+        except Exception as exc:  # noqa: BLE001 - the outcome is the subject
+            out["write"] = repr(exc)
+        finally:
+            connection.close()
+
+    def lift():
+        try:
+            services.lift_no_mfa_suspensions(Workspace.objects.get(pk=ws.pk))
+            out["lift"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            out["lift"] = repr(exc)
+        finally:
+            connection.close()
+
+    writer = threading.Thread(target=membership_write)
+    writer.start()
+    assert held.wait(10)
+    lifter = threading.Thread(target=lift)
+    lifter.start()
+    _wait_for_lock_waiters(1)
+    go.set()
+    for t in (writer, lifter):
+        t.join(30)
+    assert out == {"write": "ok", "lift": "ok"}, out
+
+
+@pytest.mark.parametrize("second", ["lift", "remove"])
+def test_account_erasure_does_not_deadlock_a_membership_write(org, monkeypatch, second):
+    """Erasure deletes the account's member rows, then soft-deletes the
+    workspaces it owns; a lift or a removal arriving in between must queue
+    on the workspace lock the erasure took first."""
+    ws, owner, admin, _admin_row = org
+    other = _user("other")
+    _join(ws, other, Role.OWNER)
+    paused, go, out = threading.Event(), threading.Event(), {}
+
+    class _Clock:
+        @staticmethod
+        def now():
+            paused.set()
+            go.wait(20)
+            return timezone.now()
+
+    monkeypatch.setattr(erasure, "timezone", _Clock)
+
+    def erase():
+        try:
+            erasure.delete_account_rows(owner.pk)
+            out["erase"] = "ok"
+        except Exception as exc:  # noqa: BLE001 - the outcome is the subject
+            out["erase"] = repr(exc)
+        finally:
+            connection.close()
+
+    def membership_write():
+        try:
+            if second == "lift":
+                services.lift_no_mfa_suspensions(Workspace.objects.get(pk=ws.pk))
+            else:
+                services.remove_member(
+                    member=WorkspaceMember.objects.get(workspace=ws, user=owner),
+                    actor=other,
+                )
+            out["write"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            out["write"] = repr(exc)
+        finally:
+            connection.close()
+
+    eraser = threading.Thread(target=erase)
+    eraser.start()
+    assert paused.wait(10)
+    writer = threading.Thread(target=membership_write)
+    writer.start()
+    _wait_for_lock_waiters(1)
+    go.set()
+    for t in (eraser, writer):
+        t.join(30)
+    assert out["erase"] == "ok", out
+    assert "deadlock" not in str(out).lower(), out
+    assert not WorkspaceMember.objects.filter(user=owner).exists()
+
+
+def test_a_user_merge_does_not_deadlock_lifting_suspensions(org, monkeypatch):
+    """The merge moves the guest's member rows, then re-owns the guest's
+    workspaces; a lift arriving in between queues on the workspace lock."""
+    import types
+
+    from stapel_workspaces.actions import handle_user_merged
+
+    ws, owner, admin, _admin_row = org
+    survivor = _user("survivor")
+    paused, go, out = threading.Event(), threading.Event(), {}
+    save = Workspace.save
+
+    def pausing_save(self, *args, **kwargs):
+        if not paused.is_set():
+            paused.set()
+            go.wait(20)
+        return save(self, *args, **kwargs)
+
+    monkeypatch.setattr(Workspace, "save", pausing_save)
+
+    def merge():
+        try:
+            handle_user_merged(
+                types.SimpleNamespace(
+                    payload={"from_user_id": str(owner.pk), "into_user_id": str(survivor.pk)},
+                    event_id="merge-1",
+                )
+            )
+            out["merge"] = "ok"
+        except Exception as exc:  # noqa: BLE001 - the outcome is the subject
+            out["merge"] = repr(exc)
+        finally:
+            connection.close()
+
+    def lift():
+        try:
+            services.lift_no_mfa_suspensions(Workspace.objects.get(pk=ws.pk))
+            out["lift"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            out["lift"] = repr(exc)
+        finally:
+            connection.close()
+
+    merger = threading.Thread(target=merge)
+    merger.start()
+    assert paused.wait(10)
+    lifter = threading.Thread(target=lift)
+    lifter.start()
+    _wait_for_lock_waiters(1)
+    go.set()
+    for t in (merger, lifter):
+        t.join(30)
+    assert out == {"merge": "ok", "lift": "ok"}, out
+    assert Workspace.objects.get(pk=ws.pk).owner_id == survivor.pk

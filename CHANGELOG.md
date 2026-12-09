@@ -52,6 +52,14 @@ resumes after the demotion commits).
 - `lift_no_mfa_suspensions` runs under `lock_workspace`. Its bulk member
   update outside the lock deadlocked on PostgreSQL against a membership
   write holding the workspace lock and a member row.
+- An account erasure (`erasure.delete_account_rows` / `erase_account`), a
+  workspace erasure and the `user.merged` transfer lock every affected
+  workspace first, in ascending id order, through the new
+  `services.lock_workspaces(ids)`. They wrote member rows before the
+  workspace row, the opposite order to the membership writes, and
+  deadlocked on PostgreSQL against a removal (already in 0.42.0) or the
+  lift. An erasure or merge now waits for a membership write in progress
+  in the same workspace, and the write waits for it.
 - With the re-check on, a decline or revoke whose workspace was
   soft-deleted after the door answers `error.403.forbidden_workspace`;
   without it (host callers) such a request stays declinable as before.

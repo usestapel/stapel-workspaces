@@ -75,7 +75,26 @@ def delete_account_rows(user_id) -> dict[str, int]:
         WorkspaceMemberRemoval,
         WorkspaceProvisionOperation,
     )
+    from .services import lock_workspaces
 
+    # Every workspace this erasure writes into is locked first, before any
+    # member, request or invitation row and in ascending id order: the
+    # membership writes take the workspace lock and then the row, and the
+    # opposite order deadlocks against them (PostgreSQL).
+    lock_workspaces(
+        [
+            *WorkspaceMember.objects.filter(user_id=user_id).values_list(
+                "workspace_id", flat=True
+            ),
+            *JoinRequest.objects.filter(user_id=user_id).values_list(
+                "workspace_id", flat=True
+            ),
+            *WorkspaceInvitation.objects.filter(invited_by_id=user_id).values_list(
+                "workspace_id", flat=True
+            ),
+            *Workspace.objects.filter(owner_id=user_id).values_list("pk", flat=True),
+        ]
+    )
     memberships, _ = WorkspaceMember.objects.filter(user_id=user_id).delete()
     join_requests, _ = JoinRequest.objects.filter(user_id=user_id).delete()
     removals, _ = WorkspaceMemberRemoval.objects.filter(user_id=user_id).delete()
@@ -166,7 +185,9 @@ def erase_workspace(workspace_id) -> dict[str, int]:
         WorkspaceMFAEnforcement,
         WorkspaceProvisionOperation,
     )
+    from .services import lock_workspaces
 
+    lock_workspaces([workspace_id])
     memberships, _ = WorkspaceMember.objects.filter(
         workspace_id=workspace_id,
     ).delete()

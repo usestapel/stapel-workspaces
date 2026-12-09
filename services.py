@@ -683,6 +683,28 @@ def lock_workspace(workspace) -> Workspace | None:
     )
 
 
+def lock_workspaces(workspace_ids) -> list:
+    """Lock several workspace rows, in ascending id order; returns the ids.
+
+    For the writes that reach member rows across workspaces at once (an
+    account's erasure, a user merge): they take every affected workspace's
+    lock before the first member row, like :func:`lock_workspace` does for
+    one, and in one fixed order, so two of them cannot deadlock against
+    each other either. Soft-deleted workspaces are locked too: their member
+    rows are written all the same. Callers must be inside
+    ``transaction.atomic``.
+    """
+    ids = {wid for wid in workspace_ids if wid is not None}
+    if not ids:
+        return []
+    return list(
+        Workspace.objects.select_for_update()
+        .filter(pk__in=ids)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
 class ActorMandateLost(Exception):
     """The acting member no longer holds the mandate this write needs.
 
@@ -710,8 +732,10 @@ def _reverify_actor(
     The door's capability check reads the membership before the service
     takes :func:`lock_workspace`; a removal, demotion or suspension of the
     actor committed in between would otherwise still let the write through.
-    Every role or membership write takes the workspace lock first, so the
-    row read here, after it, is the mandate at the moment of the write. The
+    Every role or membership write takes the workspace lock first (an
+    account erasure and a user merge through :func:`lock_workspaces`), so
+    the row read here, after it, is the mandate at the moment of the write.
+    The
     read takes no row lock on purpose: the caller already holds the
     workspace and the target row, and locking a second member row would
     deadlock against bulk member updates that take rows in their own order.

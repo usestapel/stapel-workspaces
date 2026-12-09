@@ -214,6 +214,10 @@
       "kind": "gate_function",
       "intent": "Take the workspace row lock every seat/owner write serializes on — call it before counting anything you are about to decide from."
     },
+    "lock_workspaces": {
+      "kind": "gate_function",
+      "intent": "Lock several workspace rows in ascending id order before a write that touches member rows across workspaces (erasure, merge, a host bulk update) — avoids deadlocking against membership writes."
+    },
     "change_member_role": {
       "kind": "factory",
       "intent": "Write a member's new role with the last-owner invariant re-checked under the workspace lock — raises LastOwnerError instead of leaving an ownerless workspace."

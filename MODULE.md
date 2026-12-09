@@ -272,9 +272,14 @@ inside it:
   slow peer holds up that workspace's membership writes for the call's
   duration.
 - **Bulk member writes take the workspace lock.** `lift_no_mfa_suspensions`
-  runs under `lock_workspace`; a host that bulk-updates a workspace's
-  member rows should do the same, or it can deadlock against a membership
-  write that holds the workspace lock and a member row.
+  runs under `lock_workspace`; an account erasure (`erasure.erase_account`,
+  `delete_account_rows`), a workspace erasure and a `user.merged` transfer
+  lock every affected workspace first through `services.lock_workspaces`
+  (ascending id order). A host that bulk-updates member rows should do the
+  same, or it can deadlock against a membership write that holds the
+  workspace lock and a member row. The one write that still skips it is a
+  single-row suspension (MFA lost, account deactivated); one committed after
+  a door's re-read is ordered after that write.
 - **Host doors keep their own authority, and their own check.** The
   default (`reverify_actor=False`) behaves exactly as 0.42.0: a host door
   that calls these services on a domain rule of its own (a resident who

@@ -85,6 +85,7 @@ def handle_user_merged(event):
         WorkspaceProvisionOperation,
         WorkspaceType,
     )
+    from .services import lock_workspaces
 
     payload = event.payload or {}
     from_user_id = payload.get("from_user_id")
@@ -100,6 +101,19 @@ def handle_user_merged(event):
         # transaction and before the first write, so the "not yet" path below
         # can never leave half the rows moved.
         try:
+            # The workspaces both accounts sit in or own are locked first,
+            # in ascending id order, before any member row is moved or
+            # dropped (the membership writes' own order: workspace, then row).
+            lock_workspaces(
+                [
+                    *WorkspaceMember.objects.filter(
+                        user_id__in=[from_user_id, into_user_id]
+                    ).values_list("workspace_id", flat=True),
+                    *Workspace.objects.filter(owner_id=from_user_id).values_list(
+                        "pk", flat=True
+                    ),
+                ]
+            )
             guest_memberships = list(
                 WorkspaceMember.objects.filter(user_id=from_user_id)
             )
