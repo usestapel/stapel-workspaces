@@ -710,9 +710,13 @@ def _reverify_actor(
     The door's capability check reads the membership before the service
     takes :func:`lock_workspace`; a removal, demotion or suspension of the
     actor committed in between would otherwise still let the write through.
-    Every membership write takes the workspace lock first, so the row read
-    here (and locked, against writers that touch only the member row) is
-    the mandate at the moment of the write.
+    Every role or membership write takes the workspace lock first, so the
+    row read here, after it, is the mandate at the moment of the write. The
+    read takes no row lock on purpose: the caller already holds the
+    workspace and the target row, and locking a second member row would
+    deadlock against bulk member updates that take rows in their own order.
+    A writer that changes only the actor's row without the workspace lock
+    (a suspension) and commits after this read is ordered after the write.
 
     Checks, in the door's order: an admitted membership (accepted, not
     suspended, in a live workspace), the MFA policy, *capability*, and the
@@ -737,8 +741,7 @@ def _reverify_actor(
         return None
     actor_id = getattr(actor, "pk", actor)
     membership = (
-        WorkspaceMember.objects.select_for_update(of=("self",))
-        .filter(
+        WorkspaceMember.objects.filter(
             workspace_id=getattr(workspace_id, "pk", workspace_id),
             user_id=actor_id,
             workspace__deleted_at__isnull=True,
@@ -3062,30 +3065,38 @@ def lift_no_mfa_suspensions(workspace: Workspace) -> int:
     (their only other exit is enabling MFA). Emits per member; the
     mfa_restored letter is suppressed (its wording is about the USER
     enabling 2FA, not the org dropping the policy).
+
+    One transaction under :func:`lock_workspace`: the bulk member update
+    takes member rows in its own order, and outside the workspace lock it
+    deadlocks against a membership write holding the lock and a member row
+    (PostgreSQL). The caller that switches the policy off runs this inside
+    the same transaction, so the policy never commits without it.
     """
-    lifted = 0
-    members = (
-        WorkspaceMember.objects.suspended(reason=SUSPENSION_NO_MFA)
-        .filter(workspace=workspace)
-        .select_related("workspace", "user")
-    )
-    for member in members:
-        if unsuspend_member(member, notify=False):
-            lifted += 1
-    # Every stored compliance answer is dropped with the policy. Keeping
-    # them would let a workspace that switched MFA off for a year switch it
-    # back on and admit people on a year-old "yes" — the enforcement record
-    # goes back to pending for the same reason.
-    WorkspaceMember.objects.filter(workspace=workspace).update(
-        mfa_compliant=None, mfa_verified_at=None
-    )
-    WorkspaceMFAEnforcement.objects.filter(workspace=workspace).update(
-        state=MFAEnforcementState.PENDING,
-        completed_at=None,
-        checked_members=0,
-        noncompliant_members=0,
-        last_error="",
-    )
+    with transaction.atomic():
+        lock_workspace(workspace)
+        lifted = 0
+        members = (
+            WorkspaceMember.objects.suspended(reason=SUSPENSION_NO_MFA)
+            .filter(workspace=workspace)
+            .select_related("workspace", "user")
+        )
+        for member in members:
+            if unsuspend_member(member, notify=False):
+                lifted += 1
+        # Every stored compliance answer is dropped with the policy. Keeping
+        # them would let a workspace that switched MFA off for a year switch
+        # it back on and admit people on a year-old "yes" — the enforcement
+        # record goes back to pending for the same reason.
+        WorkspaceMember.objects.filter(workspace=workspace).update(
+            mfa_compliant=None, mfa_verified_at=None
+        )
+        WorkspaceMFAEnforcement.objects.filter(workspace=workspace).update(
+            state=MFAEnforcementState.PENDING,
+            completed_at=None,
+            checked_members=0,
+            noncompliant_members=0,
+            last_error="",
+        )
     return lifted
 
 

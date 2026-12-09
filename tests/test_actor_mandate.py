@@ -400,3 +400,53 @@ class TestDoorsAnswerTheLocksVerdict:
         assert resp.status_code == 403, resp.content
         inv.refresh_from_db()
         assert inv.display_name_hint == ""
+
+    def test_workspace_delete(self, org, monkeypatch):
+        ws, owner, admin, _ = org
+        owner_row = WorkspaceMember.objects.get(workspace=ws, user=owner)
+        _join(ws, _user(), Role.OWNER)
+        _demote_at_the_lock(monkeypatch, owner_row, role=Role.ADMIN)
+        resp = _client(owner).delete(f"{BASE}/{ws.id}")
+        assert resp.status_code == 403, resp.content
+        assert resp.json()["localizable_error"] == ERR_403_FORBIDDEN_WORKSPACE
+        assert Workspace.objects.get(pk=ws.pk).deleted_at is None
+
+    def test_invitation_resend(self, org, monkeypatch):
+        ws, owner, admin, admin_row = org
+        (inv,) = services.invite_members(
+            workspace=ws, emails=["x@example.com"], role=Role.MEMBER, invited_by=owner
+        )
+        sent = timezone.now() - timezone.timedelta(days=1)
+        WorkspaceInvitation.objects.filter(pk=inv.pk).update(last_sent_at=sent)
+        _demote_at_the_lock(monkeypatch, admin_row, role=Role.MEMBER)
+        resp = _client(admin).post(f"{BASE}/{ws.id}/invitations/{inv.pk}/resend")
+        assert resp.status_code == 403, resp.content
+        assert resp.json()["localizable_error"] == ERR_403_MISSING_CAPABILITY
+        inv.refresh_from_db()
+        assert inv.last_sent_at == sent
+
+    def test_provision(self, org, auth_provision, monkeypatch):
+        from stapel_core.verification import grant_verification
+
+        ws, owner, admin, admin_row = org
+        newcomer = _user()
+        auth_provision["next_user"] = newcomer.pk
+        grant_verification(user_id=str(admin.pk), scope="sensitive", max_age=300)
+        _demote_at_the_lock(monkeypatch, admin_row, role=Role.MEMBER)
+        resp = _client(admin).post(
+            f"{BASE}/{ws.id}/members/provision",
+            {"username_local": "jdoe", "role": Role.MEMBER},
+            format="json",
+        )
+        assert resp.status_code == 403, resp.content
+        assert resp.json()["localizable_error"] == ERR_403_MISSING_CAPABILITY
+        assert not WorkspaceMember.objects.filter(workspace=ws, user=newcomer).exists()
+
+    def test_join_code_delete(self, org, monkeypatch):
+        ws, owner, admin, admin_row = org
+        code = services.rotate_join_code(workspace=ws, actor=owner)
+        _demote_at_the_lock(monkeypatch, admin_row, role=Role.MEMBER)
+        resp = _client(admin).delete(f"{BASE}/{ws.id}/join-code")
+        assert resp.status_code == 403, resp.content
+        assert resp.json()["localizable_error"] == ERR_403_MISSING_CAPABILITY
+        assert Workspace.objects.get(pk=ws.pk).join_code == code

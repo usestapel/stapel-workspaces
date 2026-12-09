@@ -24,7 +24,7 @@ resumes after the demotion commits).
   `disable_join_code`, `delete_workspace`, `provision_member` and
   `reset_member_password`; `resend_invitation(*, invitation, actor=None)`
   re-checks when an actor is given. With it the actor's membership is
-  re-read and locked after the workspace lock: admitted (accepted, not
+  re-read after the workspace lock: admitted (accepted, not
   suspended, live workspace), the `require_mfa` policy (a pure read: no
   auth call, no suspension, no letter inside a transaction that rolls
   back), the operation's capability, the owner-only gate and the rank
@@ -40,14 +40,26 @@ resumes after the demotion commits).
   themselves — workspace PATCH (name, slug, settings, the security block:
   `connectors_allowed`, `require_mfa`, ...) and the member / invitation
   name edits — now happen under `lock_workspace` after the same re-check.
+  Reset-password and the member name edit hold the lock across their auth /
+  profiles call.
+- The workspace PATCH merges onto the locked row instead of saving the copy
+  read before the lock, which silently overwrote a join code rotated or a
+  security block changed while it waited. A PATCH outside the security
+  branch never writes the security block.
+- Switching `require_mfa` off records the audit line and lifts the
+  `no_mfa` suspensions in the PATCH's transaction: a failed lift no longer
+  leaves the policy off with the stored MFA answers still in place.
+- `lift_no_mfa_suspensions` runs under `lock_workspace`. Its bulk member
+  update outside the lock deadlocked on PostgreSQL against a membership
+  write holding the workspace lock and a member row.
 - With the re-check on, a decline or revoke whose workspace was
   soft-deleted after the door answers `error.403.forbidden_workspace`;
   without it (host callers) such a request stays declinable as before.
-- Not covered: the follow-ups of a security PATCH that run after it
-  commits (the `require_mfa` sweep, lifting `no_mfa` suspensions), and the
-  invitee's own transitions, which need no mandate.
-- Regenerated contract: `error.403.role_exceeds_inviter_rank` is listed
-  only on the endpoints that hand out or act on a role.
+- Not covered: the `require_mfa` sweep that runs after a security PATCH
+  commits, and the invitee's own transitions, which need no mandate.
+- Contract: the only change against 0.42.0 is `error.404.workspace_not_found`
+  on `POST members/{user_id}/password/reset` (the reset now locks the
+  workspace and can find it gone).
 
 ### Host doors
 

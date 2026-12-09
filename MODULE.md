@@ -253,8 +253,9 @@ inside it:
   `disable_join_code`, `delete_workspace`, `provision_member` (the saga's
   membership step) and `reset_member_password` (the auth call is made under
   the lock). `resend_invitation(actor=)` re-checks when an actor is given.
-  With it, the actor's membership is re-read and locked after
-  `lock_workspace` — admitted (accepted, not suspended, live workspace),
+  With it, the actor's membership is re-read (no row lock: the workspace
+  lock orders it, and locking a second member row deadlocks against bulk
+  member updates) after `lock_workspace` — admitted (accepted, not suspended, live workspace),
   the `require_mfa` policy as a pure read (never asking auth, never
   suspending inside a transaction that may roll back), the operation's
   capability, the owner-only gate, the rank ceiling for roles handed out
@@ -263,7 +264,17 @@ inside it:
   write; a member removing their own row (leaving) needs no mandate. Every
   view of this module passes it; the view-side writes (workspace PATCH incl.
   the security block, member and invitation name edits) take the lock and
-  re-check themselves.
+  re-check themselves. The PATCH merges onto the locked row, so a join code
+  or security block changed while it waited is kept; switching
+  `require_mfa` off records the audit line and lifts the `no_mfa`
+  suspensions in the same transaction. Reset-password and the member name
+  edit hold the workspace lock across their comm call (auth, profiles): a
+  slow peer holds up that workspace's membership writes for the call's
+  duration.
+- **Bulk member writes take the workspace lock.** `lift_no_mfa_suspensions`
+  runs under `lock_workspace`; a host that bulk-updates a workspace's
+  member rows should do the same, or it can deadlock against a membership
+  write that holds the workspace lock and a member row.
 - **Host doors keep their own authority, and their own check.** The
   default (`reverify_actor=False`) behaves exactly as 0.42.0: a host door
   that calls these services on a domain rule of its own (a resident who
@@ -274,9 +285,8 @@ inside it:
   the service — otherwise the same race is open in the host.
 - **Not re-checked under the lock** (the door's check only): reads, the
   invitee's own transitions (accept, decline an invitation, cancel a join
-  request, which need no mandate), and the security block's follow-ups that
-  run after the PATCH commits (`enforce_require_mfa` sweep, lifting
-  `no_mfa` suspensions, the audit record).
+  request, which need no mandate), and the `enforce_require_mfa` sweep that
+  runs after the PATCH commits (it asks auth about every member).
 
 Payloads (`WorkspaceInvitation.payload`, `JoinRequest.payload`) are opaque
 JSON objects (`PAYLOAD_MAX_BYTES`), shown to the workspace's deciders and to

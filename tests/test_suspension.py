@@ -431,6 +431,28 @@ class TestRequireMfaPatch:
         # 2FA, wrong for the org dropping the policy.
         assert sent_notifications == []
 
+    def test_a_failed_lift_keeps_the_policy_on(
+        self, authed_client, user, other_user, fake_mfa_status, monkeypatch
+    ):
+        ws = _ws(user)
+        ws.settings = {"security": {"require_mfa": True}}
+        ws.save(update_fields=["settings"])
+        member = _member(ws, other_user)
+        services.suspend_member(member, reason=SUSPENSION_NO_MFA, notify=False)
+        fake_mfa_status["strong"] = {str(user.pk)}
+        grant_verification(user_id=str(user.pk), scope="sensitive", max_age=300)
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("lift failed")
+
+        monkeypatch.setattr(services, "unsuspend_member", broken)
+        with pytest.raises(RuntimeError):
+            self._patch_security(authed_client, ws, {"require_mfa": False})
+        ws.refresh_from_db()
+        assert ws.settings["security"]["require_mfa"] is True
+        member.refresh_from_db()
+        assert member.suspended_at is not None
+
 
 @pytest.mark.django_db
 class TestMfaEventConsumers:

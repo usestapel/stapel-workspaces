@@ -27,6 +27,7 @@ and the shape of the answer follows from what this module is:
   nothing and could only break a frontend.
 """
 
+import copy
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
@@ -925,7 +926,14 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
             if err:
                 return err
             return self._patch_security(request, ws, membership, data, settings)
-        return self._apply_patch(ws, membership, data, settings, actor=request.user)
+        err, locked, _security = self._apply_patch(ws, data, actor=request.user)
+        if err:
+            return err
+        return StapelResponse(
+            self.get_response_serializer_class()(
+                _workspace_to_dto(locked, my_role=membership.role)
+            )
+        )
 
     @requires_verification(scope="sensitive")
     def _patch_security(self, request, ws, membership, data, settings):
@@ -942,66 +950,79 @@ class WorkspaceDetailView(SerializerSeamsMixin, APIView):
         body is where it was invisible. Flipping the policy OFF lifts the
         ``no_mfa`` suspensions it caused and forgets the stored answers.
         """
-        was_require_mfa = services.security_settings_for(ws).require_mfa
-        security_before = (ws.settings or {}).get("security")
-        response = self._apply_patch(
-            ws, membership, data, settings,
-            actor=request.user,
-            capabilities=("workspace.update", "workspace.security.manage"),
+        err, locked, (was_require_mfa, now_require_mfa) = self._apply_patch(
+            ws, data, actor=request.user, security=True
         )
-        if response.status_code != status.HTTP_200_OK:
-            return response
-        services.record_security_settings_change(
-            workspace=ws,
-            actor=request.user,
-            before=security_before,
-            after=(ws.settings or {}).get("security"),
-        )
-        now_require_mfa = services.security_settings_for(ws).require_mfa
+        if err:
+            return err
+        # The sweep asks auth about every member, so it runs after the
+        # commit; lifting the suspensions ran inside it (_apply_patch).
         if now_require_mfa and not was_require_mfa:
-            services.enforce_require_mfa(ws)
-        elif was_require_mfa and not now_require_mfa:
-            services.lift_no_mfa_suspensions(ws)
+            services.enforce_require_mfa(locked)
         return StapelResponse(
             self.get_response_serializer_class()(
                 _workspace_to_dto(
-                    ws,
+                    locked,
                     my_role=membership.role,
-                    mfa_enforcement=_mfa_enforcement_to_dto(ws),
+                    mfa_enforcement=_mfa_enforcement_to_dto(locked),
                 )
             )
         )
 
-    def _apply_patch(
-        self, ws, membership, data, settings=None, *, actor,
-        capabilities=("workspace.update",),
-    ):
-        # The write happens under the workspace lock, after the actor's
-        # mandate is read again there: a removal or demotion committed
-        # since `_resolve` refuses it with the door's own 403.
+    def _apply_patch(self, ws, data, *, actor, security=False):
+        """Write the PATCH onto the LOCKED row; ``(error, row, (was, now))``.
+
+        Everything is decided again under the workspace lock: the actor's
+        mandate (a removal or demotion committed since ``_resolve`` answers
+        the door's own 403), and the settings merge, which is made against
+        the locked row so a concurrent change (join code, security block)
+        is kept rather than overwritten by the copy read before the lock.
+        A PATCH that came in through the ordinary branch never changes the
+        security block, even when a concurrent change makes its keys differ.
+        With *security*, the audit record and lifting ``no_mfa``
+        suspensions (``require_mfa`` switched off) commit with the change.
+        """
+        capabilities = ("workspace.update",) + (
+            ("workspace.security.manage",) if security else ()
+        )
         with transaction.atomic():
-            if services.lock_workspace(ws) is None:
-                return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND)
+            locked = services.lock_workspace(ws)
+            if locked is None:
+                return StapelErrorResponse(404, ERR_404_WORKSPACE_NOT_FOUND), None, (False, False)
             try:
                 for capability in capabilities:
-                    services._reverify_actor(ws.pk, actor, capability)
+                    services._reverify_actor(locked.pk, actor, capability)
             except services.ActorMandateLost as lost:
-                return _mandate_lost(lost)
+                return _mandate_lost(lost), None, (False, False)
+            before = copy.deepcopy((locked.settings or {}).get("security"))
+            was_require_mfa = services.security_settings_for(locked).require_mfa
             new_slug = getattr(data, "slug", None)
-            if new_slug and new_slug != ws.slug:
-                if Workspace.objects.filter(slug=new_slug).exclude(id=ws.id).exists():
-                    return StapelErrorResponse(400, ERR_400_SLUG_TAKEN)
-                ws.slug = new_slug
+            if new_slug and new_slug != locked.slug:
+                if Workspace.objects.filter(slug=new_slug).exclude(id=locked.id).exists():
+                    return StapelErrorResponse(400, ERR_400_SLUG_TAKEN), None, (False, False)
+                locked.slug = new_slug
             if getattr(data, "name", None):
-                ws.name = data.name
-            if settings is not None:
-                ws.settings = settings
-            ws.save()
-        return StapelResponse(
-            self.get_response_serializer_class()(
-                _workspace_to_dto(ws, my_role=membership.role)
-            )
-        )
+                locked.name = data.name
+            patch = getattr(data, "settings", None)
+            if patch is not None:
+                merged = services.merge_settings_patch(locked.settings, patch)
+                if not security:
+                    merged.pop("security", None)
+                    if before is not None:
+                        merged["security"] = before
+                locked.settings = merged
+            locked.save()
+            now_require_mfa = services.security_settings_for(locked).require_mfa
+            if security:
+                services.record_security_settings_change(
+                    workspace=locked,
+                    actor=actor,
+                    before=before,
+                    after=(locked.settings or {}).get("security"),
+                )
+                if was_require_mfa and not now_require_mfa:
+                    services.lift_no_mfa_suspensions(locked)
+        return None, locked, (was_require_mfa, now_require_mfa)
 
     @extend_schema(responses={204: None})
     def delete(self, request, workspace_id):  # noqa: R007

@@ -376,3 +376,110 @@ def test_demoted_admin_cannot_reset_a_password(org):
     assert resp.status_code == 403, resp.content
     assert _key(resp) == ERR_403_MISSING_CAPABILITY
     assert calls == []
+
+
+def _wait_for_lock_waiters(count):
+    deadline = time.monotonic() + 20
+    while _lock_waiters() < count:
+        assert time.monotonic() < deadline, f"never reached {count} lock waiters"
+        time.sleep(0.01)
+
+
+def test_the_mandate_reread_does_not_deadlock_a_bulk_member_update(org):
+    """A role change re-checking its actor vs a bulk member UPDATE.
+
+    T0 holds the target's row; the role change (workspace, then target)
+    queues behind it; a bulk UPDATE over the workspace's members (the
+    stored MFA answers being dropped, here without the workspace lock,
+    as a host or an older path may) takes the actor's row and queues on
+    the target too. When T0 lets go, the role change must not need the
+    actor's row the bulk update holds.
+    """
+    ws, owner, admin, _admin_row = org
+    target = _user("target")
+    target_row = _join(ws, target, Role.MEMBER)
+    held, release = threading.Event(), threading.Event()
+    out = {}
+
+    def holder():
+        try:
+            with transaction.atomic():
+                WorkspaceMember.objects.select_for_update().filter(pk=target_row.pk).first()
+                held.set()
+                release.wait(20)
+        finally:
+            connection.close()
+
+    def role_change():
+        try:
+            services.change_member_role(
+                member=WorkspaceMember.objects.get(pk=target_row.pk),
+                new_role=Role.VIEWER, actor=admin, reverify_actor=True,
+            )
+            out["role_change"] = "ok"
+        except Exception as exc:  # noqa: BLE001 - the outcome is the subject
+            out["role_change"] = repr(exc)
+        finally:
+            connection.close()
+
+    def bulk_update():
+        try:
+            WorkspaceMember.objects.filter(workspace=ws).update(mfa_compliant=None)
+            out["bulk"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            out["bulk"] = repr(exc)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=holder)]
+    threads[0].start()
+    assert held.wait(10)
+    threads.append(threading.Thread(target=role_change))
+    threads[1].start()
+    _wait_for_lock_waiters(1)
+    threads.append(threading.Thread(target=bulk_update))
+    threads[2].start()
+    _wait_for_lock_waiters(2)
+    release.set()
+    for t in threads:
+        t.join(30)
+    assert out == {"role_change": "ok", "bulk": "ok"}, out
+    assert WorkspaceMember.objects.get(pk=target_row.pk).role == Role.VIEWER
+
+
+def test_a_patch_keeps_a_join_code_rotated_while_it_waited(org):
+    """The PATCH writes onto the locked row, not the copy read before it."""
+    ws, owner, admin, _admin_row = org
+    rotated = {}
+    resp = _interleave(
+        ws.pk,
+        lambda: rotated.setdefault(
+            "code", services.rotate_join_code(workspace=ws, actor=owner)
+        ),
+        lambda: _client(admin).patch(f"{BASE}/{ws.id}", {"name": "Renamed"}, format="json"),
+    )
+    assert resp.status_code == 200, resp.content
+    stored = Workspace.objects.get(pk=ws.pk)
+    assert stored.name == "Renamed"
+    assert stored.join_code == rotated["code"]
+
+
+def test_a_patch_keeps_a_security_change_made_while_it_waited(org):
+    ws, owner, admin, _admin_row = org
+
+    def switch_connectors_off():
+        locked = services.lock_workspace(ws.pk)
+        locked.settings = {"security": {"connectors_allowed": False}}
+        locked.save(update_fields=["settings"])
+
+    resp = _interleave(
+        ws.pk,
+        switch_connectors_off,
+        lambda: _client(admin).patch(
+            f"{BASE}/{ws.id}", {"settings": {"theme": "dark"}}, format="json"
+        ),
+    )
+    assert resp.status_code == 200, resp.content
+    settings = Workspace.objects.get(pk=ws.pk).settings
+    assert settings["security"] == {"connectors_allowed": False}
+    assert settings["theme"] == "dark"
