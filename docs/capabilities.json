@@ -17,6 +17,135 @@
         "summary": "Controls what a freshly registered account gets when it showed up on its own (no invitation) — read by resolve_landing_workspace(user, origin=\"street\"). \"personal\" (default) gives it its own Personal workspace and makes it that workspace's owner — the open self-serve / demo-cloud shape, unchanged from every release before this axis existed. \"none\" gives it no workspace at all: the account is a guest (permissions.is_guest) until an existing organization invites it — the closed-organization shape. Does not affect invited registrations, which always land through the separate accept-invitation path.",
         "business_label": "What an un-invited signup lands with"
       }
+    },
+    {
+      "key": "WORKSPACES_INVITATIONS",
+      "kind": "bool",
+      "default": true,
+      "group": "workspaces.invitations",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_invitations_accept_create",
+          "workspaces_api_v1_invitations_claim_create",
+          "workspaces_api_v1_invitations_decline_create",
+          "workspaces_api_v1_invitations_list",
+          "workspaces_api_v1_invitations_name_partial_update",
+          "workspaces_api_v1_invitations_resend_create",
+          "workspaces_api_v1_invitations_retrieve",
+          "workspaces_api_v1_invitations_revoke_create",
+          "workspaces_api_v1_members_invite_create"
+        ],
+        "co_gates": []
+      },
+      "curated": {
+        "summary": "Admins invite people by email; the invitee accepts, declines or claims through a single-use link. On by default.",
+        "business_label": "Invite people by email"
+      }
+    },
+    {
+      "key": "WORKSPACES_PHONE_INVITATIONS",
+      "kind": "bool",
+      "default": false,
+      "group": "workspaces.invitations",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_me_access_retrieve"
+        ],
+        "co_gates": [
+          "WORKSPACES_JOIN_CODES",
+          "WORKSPACES_MY_INVITATIONS"
+        ],
+        "behavior": "A field, not a route: off, `phones` leaves the invite schema and is refused (error.400.phone_invitations_disabled); nothing is texted."
+      },
+      "curated": {
+        "summary": "Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations.",
+        "business_label": "Invite people by phone number"
+      }
+    },
+    {
+      "key": "WORKSPACES_MY_INVITATIONS",
+      "kind": "bool",
+      "default": false,
+      "group": "workspaces.invitations",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_me_access_retrieve",
+          "workspaces_api_v1_me_invitations_accept_create",
+          "workspaces_api_v1_me_invitations_list"
+        ],
+        "co_gates": [
+          "WORKSPACES_JOIN_CODES",
+          "WORKSPACES_PHONE_INVITATIONS"
+        ]
+      },
+      "curated": {
+        "summary": "A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default.",
+        "business_label": "Show people the invitations waiting for them"
+      }
+    },
+    {
+      "key": "WORKSPACES_JOIN_CODES",
+      "kind": "bool",
+      "default": false,
+      "group": "workspaces.join_codes",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_join_code_destroy",
+          "workspaces_api_v1_join_code_retrieve",
+          "workspaces_api_v1_join_code_rotate_create",
+          "workspaces_api_v1_join_codes_retrieve",
+          "workspaces_api_v1_join_requests_approve_create",
+          "workspaces_api_v1_join_requests_create",
+          "workspaces_api_v1_join_requests_decline_create",
+          "workspaces_api_v1_join_requests_list",
+          "workspaces_api_v1_me_access_retrieve",
+          "workspaces_api_v1_me_join_requests_cancel_create",
+          "workspaces_api_v1_me_join_requests_list",
+          "workspaces_api_v1_me_join_requests_retrieve"
+        ],
+        "co_gates": [
+          "WORKSPACES_MY_INVITATIONS",
+          "WORKSPACES_PHONE_INVITATIONS"
+        ]
+      },
+      "curated": {
+        "summary": "People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody.",
+        "business_label": "Join by code, with admin approval"
+      }
+    },
+    {
+      "key": "WORKSPACES_PROVISIONING",
+      "kind": "bool",
+      "default": true,
+      "group": "workspaces.provisioning",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_members_password_reset_create",
+          "workspaces_api_v1_members_provision_create"
+        ],
+        "co_gates": []
+      },
+      "curated": {
+        "summary": "Admins create accounts for their people and reset their passwords. On by default.",
+        "business_label": "Admins create accounts for their people"
+      }
+    },
+    {
+      "key": "WORKSPACES_INTERNAL_API",
+      "kind": "bool",
+      "default": true,
+      "group": "workspaces.internal",
+      "gates": {
+        "operations": [
+          "workspaces_api_v1_internal_members_retrieve",
+          "workspaces_api_v1_internal_users_personal_create"
+        ],
+        "co_gates": []
+      },
+      "curated": {
+        "summary": "Membership checks for other services of a split deployment. On by default; leave on unless nothing calls it.",
+        "business_label": "Membership checks for other services"
+      }
     }
   ],
   "extension_points": [
@@ -521,6 +650,12 @@
       "intent": "File a join request through the host validator; idempotent for a retried submit."
     },
     {
+      "name": "surface_capabilities",
+      "kind": "factory",
+      "path": "stapel_workspaces.services.surface_capabilities",
+      "intent": "What GET v1/capabilities answers: the mounted surfaces, read from the URLconf's own flag tuples."
+    },
+    {
       "name": "suspend_member",
       "kind": "gate_function",
       "path": "stapel_workspaces.services.suspend_member",
@@ -563,7 +698,7 @@
       "intent": "Resolve a typed join code to its live workspace (None when unknown or disabled)."
     }
   ],
-  "operations_total": 41,
+  "operations_total": 42,
   "requires": [
     {
       "module": "stapel-core",

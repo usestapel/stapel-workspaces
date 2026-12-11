@@ -39,6 +39,9 @@ ROUTES = [
     # Instance shape — public, unauthenticated: read by someone who is no
     # longer anyone to the workspace (kicked out or left on their own).
     ("instance-shape", {}, f"{MOUNT}/v1/instance"),
+    # 0.43: which surfaces this deployment serves. No trailing slash, and
+    # resolved by name, so it cannot be read as a workspace id.
+    ("workspace-capabilities", {}, f"{MOUNT}/v1/capabilities"),
     # The caller's own stated home workspace — user-scoped, so it is a
     # literal route above the `<uuid:workspace_id>` block, not under one.
     ("workspace-preferred", {}, f"{MOUNT}/v1/me/preferred-workspace"),
@@ -188,7 +191,12 @@ def test_pre_v1_path_is_not_routed(path):
 
 
 def test_every_route_is_pinned():
-    """A new route in urls_v1 must be added here, or the contract is unpinned."""
+    """A new route in urls_v1 must be added here, or the contract is unpinned.
+
+    The suite mounts every route axis on (``_codegen_settings.FULL_SURFACE``),
+    so this is the whole surface; tests/test_surface_by_config.py pins what
+    each configuration mounts.
+    """
     from stapel_workspaces import urls_v1
 
     declared = {p.name for p in urls_v1.urlpatterns}

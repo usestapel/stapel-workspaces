@@ -12,6 +12,7 @@
   "error.400.invitation_expired": "Срок действия приглашения истёк",
   "error.400.invitation_revoked": "Приглашение было отозвано",
   "error.400.payload_too_large": "Прикреплённые данные слишком велики (лимит {limit} байт)",
+  "error.400.phone_invitations_disabled": "Приглашения по номеру телефона здесь недоступны",
   "error.400.workspace_slug_taken": "Slug рабочего пространства уже занят",
   "error.402.entitlement_required": "Тариф владельца рабочего пространства не включает эту возможность",
   "error.402.member_limit_reached": "Достигнут лимит участников рабочего пространства ({limit})",

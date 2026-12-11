@@ -807,6 +807,20 @@ def _reverify_rank(membership: WorkspaceMember | None, *roles) -> None:
             raise ActorMandateLost(ERR_403_ROLE_EXCEEDS_INVITER_RANK, {"role": str(role)})
 
 
+class PhoneInvitationsDisabled(Exception):
+    """A phone invitation was asked for while ``WORKSPACES_PHONE_INVITATIONS``
+    is off: nothing is created, nothing is texted."""
+
+    error_key = "error.400.phone_invitations_disabled"
+
+
+def _refuse_phone_anchor() -> None:
+    from .conf import phone_invitations_on
+
+    if not phone_invitations_on():
+        raise PhoneInvitationsDisabled()
+
+
 @transaction.atomic
 def invite_members(
     *,
@@ -836,6 +850,10 @@ def invite_members(
     host door acting on its own domain authority leaves it off and checks
     that authority itself under :func:`lock_workspace`.
     """
+    emails = list(emails or ())
+    phones = list(phones or ())
+    if phones:
+        _refuse_phone_anchor()
     locked = lock_workspace(workspace)
     if locked is None:
         raise Workspace.DoesNotExist("workspace is gone")
@@ -843,8 +861,6 @@ def invite_members(
         _reverify_rank(
             _reverify_actor(locked.pk, invited_by, "members.invite"), role
         )
-    emails = list(emails or ())
-    phones = list(phones or ())
     verdict = check_org_entitlement(
         locked,
         ENT_MEMBERS_MAX,
@@ -909,6 +925,7 @@ def create_invitation(
     if bool(email) == bool(phone):
         raise ValueError("an invitation needs exactly one of email / phone")
     if phone:
+        _refuse_phone_anchor()
         normalized = normalize_phone(phone)
         if normalized is None:
             raise ValueError("not a valid international phone number")
@@ -1044,7 +1061,15 @@ def _send_invitation_notification(
     token-gated, email-masked, throttled invitation preview.
     """
     if invitation.phone:
-        _send_phone_invitation_notification(invitation)
+        from .conf import phone_invitations_on
+
+        if phone_invitations_on():
+            _send_phone_invitation_notification(invitation)
+        else:
+            logger.warning(
+                "workspaces: SMS for invitation %s not sent: "
+                "WORKSPACES_PHONE_INVITATIONS is off", invitation.pk,
+            )
         return
     try:
         from django.contrib.auth import get_user_model
@@ -1604,7 +1629,12 @@ def resend_invitation(
     *actor* (optional; the view passes the caller) is re-checked for
     ``members.invite`` under the lock, raising :class:`ActorMandateLost`;
     ``None`` is a system resend.
+
+    A phone invitation while ``WORKSPACES_PHONE_INVITATIONS`` is off raises
+    :class:`PhoneInvitationsDisabled` before anything is written.
     """
+    if invitation.phone:
+        _refuse_phone_anchor()
     with transaction.atomic():
         # Workspace row first, invitation row second — the lock order every
         # seat/owner path in this module takes, so they queue instead of
@@ -3386,6 +3416,12 @@ def invitation_addressed_to(
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if invitation.phone:
+        from .conf import phone_invitations_on
+
+        # Without the token a phone anchor names nobody while phone
+        # invitations are off; the link itself stays the proof.
+        if not by_token and not phone_invitations_on():
+            return False
         return verified_phone_of(user) == invitation.phone
     if by_token:
         email = (getattr(user, "email", "") or "").strip().lower()
@@ -3394,21 +3430,26 @@ def invitation_addressed_to(
     return bool(email) and email == invitation.email.lower()
 
 
-def invitations_addressed_to(user):
+def invitations_addressed_to(user, *, email: bool = True, phone: bool | None = None):
     """Live invitations naming *user* by verified email or verified phone.
 
     No token is involved here, so only an address the account proved
-    counts (see :func:`invitation_addressed_to`).
+    counts (see :func:`invitation_addressed_to`). *email* / *phone* choose
+    the anchors looked at; *phone* defaults to whether phone invitations
+    are on (``WORKSPACES_PHONE_INVITATIONS``).
     """
+    from .conf import phone_invitations_on
     from .phones import verified_phone_of
 
+    if phone is None:
+        phone = phone_invitations_on()
     anchors = models.Q(pk__in=[])
-    email = _verified_email_of(user)
-    if email:
-        anchors |= models.Q(email__iexact=email)
-    phone = verified_phone_of(user)
-    if phone:
-        anchors |= models.Q(phone=phone)
+    address = _verified_email_of(user) if email else ""
+    if address:
+        anchors |= models.Q(email__iexact=address)
+    number = verified_phone_of(user) if phone else None
+    if number:
+        anchors |= models.Q(phone=number)
     return (
         WorkspaceInvitation.objects.pending()
         .filter(anchors, workspace__deleted_at__isnull=True)
@@ -3429,6 +3470,16 @@ def _normalize_join_code(raw) -> str:
 
 
 def workspace_by_join_code(raw) -> Workspace | None:
+    """The live workspace *raw* is the join code of, or None.
+
+    None for every code while ``WORKSPACES_JOIN_CODES`` is off: a code
+    stored earlier admits nobody (it is kept, and works again once the axis
+    is back on). Every consumer of a code reads it through here.
+    """
+    from .conf import join_codes_on
+
+    if not join_codes_on():
+        return None
     code = _normalize_join_code(raw)
     if not code:
         return None
@@ -3806,7 +3857,13 @@ def access_states(user, workspace_id=None) -> list[dict]:
     Each entry: ``workspace_id``, ``workspace_name``, ``state``,
     ``invitation_id`` / ``join_request_id`` when that is what the state
     rests on, ``since`` (when that state began).
+
+    Only the features that are on are reported: ``invited`` by email needs
+    ``WORKSPACES_MY_INVITATIONS``, by phone ``WORKSPACES_PHONE_INVITATIONS``;
+    ``pending`` needs ``WORKSPACES_JOIN_CODES``.
     """
+    from .conf import join_codes_on, my_invitations_on, phone_invitations_on
+
     found: dict[str, dict] = {}
 
     def offer(ws, state, since, **ids):
@@ -3832,10 +3889,43 @@ def access_states(user, workspace_id=None) -> list[dict]:
             offer(m.workspace, ACCESS_SUSPENDED, m.suspended_at)
         else:
             offer(m.workspace, ACCESS_MEMBER, m.accepted_at)
-    for inv in scoped(invitations_addressed_to(user)):
+    invited = invitations_addressed_to(
+        user, email=my_invitations_on(), phone=phone_invitations_on()
+    )
+    for inv in scoped(invited):
         offer(inv.workspace, ACCESS_INVITED, inv.created_at, invitation_id=inv.pk)
-    for jr in scoped(JoinRequest.objects.filter(user=user).pending()).select_related("workspace"):
-        offer(jr.workspace, ACCESS_PENDING, jr.created_at, join_request_id=jr.pk)
+    if join_codes_on():
+        for jr in scoped(JoinRequest.objects.filter(user=user).pending()).select_related("workspace"):
+            offer(jr.workspace, ACCESS_PENDING, jr.created_at, join_request_id=jr.pk)
     for rm in scoped(WorkspaceMemberRemoval.objects.filter(user=user)).select_related("workspace"):
         offer(rm.workspace, ACCESS_REVOKED, rm.removed_at)
     return sorted(found.values(), key=lambda e: (e["workspace_name"], str(e["workspace_id"])))
+
+
+def surface_capabilities():
+    """What ``GET v1/capabilities`` answers: the surfaces this deployment serves.
+
+    Each boolean reads the flag tuple its URL block is gated with
+    (``urls_v1.*_FLAGS``), so the answer is what the URLconf mounts.
+    """
+    from stapel_core.django.surface import flags_on
+
+    from . import urls_v1 as gates
+    from .conf import workspace_create_policy
+    from .dto import InvitationSurfaceCapabilities, WorkspacesCapabilitiesResponse
+
+    s = workspaces_settings
+    email = flags_on(s, gates.INVITATIONS_FLAGS)
+    return WorkspacesCapabilitiesResponse(
+        invitations=InvitationSurfaceCapabilities(
+            email=email,
+            # A field of the invite route: there only while that route is.
+            phone=email and flags_on(s, gates.PHONE_INVITATIONS_FLAGS),
+            mine=flags_on(s, gates.MY_INVITATIONS_FLAGS),
+        ),
+        join_codes=flags_on(s, gates.JOIN_CODES_FLAGS),
+        access_state=flags_on(s, gates.ACCESS_STATE_FLAGS),
+        provisioning=flags_on(s, gates.PROVISIONING_FLAGS),
+        internal_api=flags_on(s, gates.INTERNAL_API_FLAGS),
+        create_policy=workspace_create_policy(),
+    )

@@ -291,7 +291,43 @@ DEFAULTS = {
     "JOIN_CODE_THROTTLE": "10/min",
     # Role a join request is approved with when the approver names none.
     "JOIN_REQUEST_DEFAULT_ROLE": "member",
+    # ── Route axes: which surfaces this deployment serves ─────────────
+    # A surface whose axis is off is not mounted (404, absent from the
+    # OpenAPI schema) and GET v1/capabilities reports it false. Existing
+    # surfaces stay on, the 0.41 ones are off until the host turns them on.
+    # Booleans: settings only, never read from the environment (no_env).
+    # Email invitations: invite, the admin invitation list and its actions,
+    # the token-addressed accept / preview / decline / claim.
+    "WORKSPACES_INVITATIONS": True,
+    # Phone invitations: the `phones` field of POST <ws>/members/invite.
+    # Off, the field is not in the serializer, a request carrying phones is
+    # refused, and no phone invitation is created or texted. Needs
+    # WORKSPACES_INVITATIONS.
+    "WORKSPACES_PHONE_INVITATIONS": False,
+    # GET me/invitations and POST me/invitations/<id>/accept: invitations
+    # found by the caller's verified address, without the link. Needs
+    # WORKSPACES_INVITATIONS.
+    "WORKSPACES_MY_INVITATIONS": False,
+    # Join codes and join requests. Off, a stored Workspace.join_code
+    # admits nobody.
+    "WORKSPACES_JOIN_CODES": False,
+    # POST <ws>/members/provision and the administrative password reset.
+    "WORKSPACES_PROVISIONING": True,
+    # internal/... service-to-service routes. Core's workspaces client and
+    # its preflight probe call them in a split deployment: leave on unless
+    # nothing calls them.
+    "WORKSPACES_INTERNAL_API": True,
 }
+
+#: The route axes (see DEFAULTS). Booleans read from settings only.
+SURFACE_AXES = (
+    "WORKSPACES_INVITATIONS",
+    "WORKSPACES_PHONE_INVITATIONS",
+    "WORKSPACES_MY_INVITATIONS",
+    "WORKSPACES_JOIN_CODES",
+    "WORKSPACES_PROVISIONING",
+    "WORKSPACES_INTERNAL_API",
+)
 
 #: The three answers `WORKSPACE_CREATE_POLICY` may take, plus "" for derived.
 CREATE_POLICY_OPEN = "open"
@@ -320,14 +356,36 @@ workspaces_settings = AppSettings(
     # nothing" is a deployment declaration, so it is stated in settings.
     # The three membership-entry hooks are code that runs inside membership
     # transactions: settings only, same as AUDIT_SINK.
+    # The route axes decide what the deployment serves; an env string
+    # "false" is truthy, so they are settings only as well.
     no_env=(
         "AUDIT_SINK",
         "ALLOW_UNBILLED",
         "INVITATION_ACCEPT_HOOK",
         "JOIN_REQUEST_VALIDATOR",
         "JOIN_REQUEST_APPROVE_HOOK",
-    ),
+    ) + SURFACE_AXES,
 )
+
+
+def axis_on(key: str) -> bool:
+    """Whether route axis *key* (one of :data:`SURFACE_AXES`) is on."""
+    return bool(getattr(workspaces_settings, key))
+
+
+def phone_invitations_on() -> bool:
+    """Phone invitations may be created and texted (WORKSPACES_PHONE_INVITATIONS)."""
+    return axis_on("WORKSPACES_PHONE_INVITATIONS")
+
+
+def join_codes_on() -> bool:
+    """A join code admits anybody at all (WORKSPACES_JOIN_CODES)."""
+    return axis_on("WORKSPACES_JOIN_CODES")
+
+
+def my_invitations_on() -> bool:
+    """Invitations are found by the caller's address (WORKSPACES_MY_INVITATIONS)."""
+    return axis_on("WORKSPACES_MY_INVITATIONS")
 
 #: Values an environment variable may spell "yes" with. AppSettings resolves
 #: env vars as raw strings (it has no per-key type), and ``bool("false")`` is
@@ -465,6 +523,11 @@ def join_code_length() -> int:
 
 
 __all__ = [
+    "SURFACE_AXES",
+    "axis_on",
+    "phone_invitations_on",
+    "join_codes_on",
+    "my_invitations_on",
     "payload_max_bytes",
     "join_code_length",
     "workspaces_settings",

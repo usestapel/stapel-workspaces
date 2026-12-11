@@ -772,3 +772,42 @@ class MyInvitationResponse:
     anchor: str
     expires_at: str
     payload: dict = field(default_factory=dict)
+
+
+@dataclass
+class InvitationSurfaceCapabilities:
+    """Which invitation surfaces this deployment serves.
+
+    Attributes:
+        email: Invite, the admin invitation list and the token-addressed accept / preview / decline / claim are mounted (WORKSPACES_INVITATIONS). Example: true
+        phone: POST {workspace_id}/members/invite takes phones (WORKSPACES_PHONE_INVITATIONS, with invitations on). Example: false
+        mine: GET me/invitations and POST me/invitations/{id}/accept are mounted (WORKSPACES_MY_INVITATIONS). Example: false
+    """
+
+    email: bool
+    phone: bool
+    mine: bool
+
+
+@dataclass
+class WorkspacesCapabilitiesResponse:
+    """Which workspace surfaces this deployment serves — read before rendering any of them.
+
+    Every key is present whatever the configuration; a false key means the
+    routes behind it are not mounted (404).
+
+    Attributes:
+        invitations: The invitation surfaces. Example: {"email": true, "phone": false, "mine": false}
+        join_codes: Join codes and join requests are mounted (WORKSPACES_JOIN_CODES). Example: false
+        access_state: GET me/access is mounted (any of phone invitations, my invitations, join codes). Example: false
+        provisioning: POST {workspace_id}/members/provision and the administrative password reset are mounted (WORKSPACES_PROVISIONING). Example: true
+        internal_api: The internal/ service-to-service routes are mounted (WORKSPACES_INTERNAL_API). Example: true
+        create_policy: Who may create a workspace here: open / instance_owner / closed (the effective WORKSPACE_CREATE_POLICY). Example: open
+    """
+
+    invitations: InvitationSurfaceCapabilities
+    join_codes: bool
+    access_state: bool
+    provisioning: bool
+    internal_api: bool
+    create_policy: str

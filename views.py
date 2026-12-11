@@ -154,6 +154,7 @@ from .serializers import (
     DisplayNameResponseSerializer,
     DisplayNameUpdateRequestSerializer,
     InstanceShapeResponseSerializer,
+    WorkspacesCapabilitiesResponseSerializer,
     InternalPersonalWorkspaceResponseSerializer,
     InvitationAcceptRequestSerializer,
     InvitationClaimResponseSerializer,
@@ -1490,6 +1491,8 @@ class InvitationResendView(WorkspaceInvitationActionView):
             # Lost the other race the lock guards: a concurrent resend
             # claimed the window between the read above and the lock.
             return _resend_cooldown_response(exc.retry_after)
+        except services.PhoneInvitationsDisabled as off:
+            return StapelErrorResponse(400, off.error_key)
         except ValueError:
             inv.refresh_from_db()
             return _invitation_terminal_error(inv) or StapelErrorResponse(
@@ -3253,3 +3256,29 @@ class MyInvitationAcceptView(BillingSeamMixin, SerializerSeamsMixin, APIView):
         if err:
             return err
         return _accept_invitation_response(self, request, inv)
+
+
+class WorkspacesCapabilitiesView(APIView):
+    """Which workspace surfaces this deployment serves — public, before any session.
+
+    The frontend reads it before it renders an invitation, join-code or
+    provisioning screen; the answer is built from the flags that mount the
+    blocks (``services.surface_capabilities``).
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @extend_schema(
+        tags=["Workspaces"],
+        description=(
+            "Which surfaces this deployment serves (invitations, join codes, "
+            "access state, provisioning, internal API) and who may create a "
+            "workspace. Public, unauthenticated; every key always present."
+        ),
+        responses={200: WorkspacesCapabilitiesResponseSerializer},
+    )
+    def get(self, request):  # noqa: R007
+        return StapelResponse(
+            WorkspacesCapabilitiesResponseSerializer(services.surface_capabilities())
+        )

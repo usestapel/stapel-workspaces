@@ -8,12 +8,15 @@ from stapel_core.django.api.serializers import StapelDataclassSerializer
 
 from . import services
 from .capabilities import effective_roles
+from .conf import CREATE_POLICIES, phone_invitations_on
 from .dto import (
     AuditEventResponse,
     PROVISIONED_USER_POLICIES,
     DisplayNameResponse,
     DisplayNameUpdateRequest,
     InstanceShapeResponse,
+    InvitationSurfaceCapabilities,
+    WorkspacesCapabilitiesResponse,
     InternalMembershipResponse,
     InvitationAcceptRequest,
     InvitationClaimResponse,
@@ -46,6 +49,7 @@ from .dto import (
 )
 from .errors import (
     ERR_400_INVALID_INVITATION_PHONE,
+    ERR_400_PHONE_INVITATIONS_DISABLED,
     ERR_400_INVALID_PROVISION_USERNAME,
     ERR_400_INVALID_ROLE,
     ERR_400_PAYLOAD_TOO_LARGE,
@@ -179,6 +183,14 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
     class Meta:
         dataclass = MemberInviteRequest
 
+    def get_fields(self):
+        # Phone invitations off: the field does not exist for this
+        # deployment, so its runtime schema does not offer it.
+        fields = super().get_fields()
+        if not phone_invitations_on():
+            fields.pop("phones", None)
+        return fields
+
     def validate_role(self, value):
         # Validated against the EFFECTIVE registry (builtin + settings
         # overlay) — custom product roles are invitable; granting `owner`
@@ -203,6 +215,11 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
         return _checked_payload(value)
 
     def validate(self, attrs):
+        # Phones sent to a deployment that has them off are refused, not
+        # dropped: the inviter would believe those people were invited.
+        raw = getattr(self, "initial_data", None)
+        if not phone_invitations_on() and hasattr(raw, "get") and raw.get("phones"):
+            raise StapelValidationError(ERR_400_PHONE_INVITATIONS_DISABLED)
         attrs = super().validate(attrs)
         if not (_attr(attrs, "emails") or _attr(attrs, "phones")):
             raise serializers.ValidationError("At least one email or phone is required")  # noqa: R002
@@ -458,3 +475,19 @@ class AccessResponseSerializer(StapelDataclassSerializer):
 class MyInvitationResponseSerializer(StapelDataclassSerializer):
     class Meta:
         dataclass = MyInvitationResponse
+
+
+class InvitationSurfaceCapabilitiesSerializer(StapelDataclassSerializer):
+    class Meta:
+        dataclass = InvitationSurfaceCapabilities
+
+
+class WorkspacesCapabilitiesResponseSerializer(StapelDataclassSerializer):
+    invitations = InvitationSurfaceCapabilitiesSerializer()
+    create_policy = serializers.ChoiceField(
+        choices=sorted(CREATE_POLICIES),
+        help_text="Who may create a workspace here (the effective WORKSPACE_CREATE_POLICY).",
+    )
+
+    class Meta:
+        dataclass = WorkspacesCapabilitiesResponse

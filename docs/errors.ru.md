@@ -1,6 +1,6 @@
 # Errors — Русский
 
-`83` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
+`84` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
 
 | Код | Статус | Параметры | Действие | Текст |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@
 | `error.400.invitation_expired` | 400 | — | `contact_support` | Срок действия приглашения истёк |
 | `error.400.invitation_revoked` | 400 | — | `contact_support` | Приглашение было отозвано |
 | `error.400.payload_too_large` | 400 | `limit` | `fix_input` | Прикреплённые данные слишком велики (лимит {limit} байт) |
+| `error.400.phone_invitations_disabled` | 400 | — | `fix_input` | Приглашения по номеру телефона здесь недоступны |
 | `error.400.too_many_ids` | 400 | `requested`, `limit` | `fix_input` | Слишком много идентификаторов: запрошено {requested}, максимум {limit} за один запрос |
 | `error.400.validation_error` | 400 | — | `fix_input` | Ошибка валидации |
 | `error.400.verification_failed` | 400 | — | `verify` | Проверка не пройдена |

@@ -65,6 +65,12 @@ they never import `stapel_workspaces`.
 | `STAPEL_WORKSPACES["JOIN_CODE_LENGTH"]` | tuning | `8` | 0.41: length of a minted join code (clamped 6..32; alphabet without 0/O/1/I/L) |
 | `STAPEL_WORKSPACES["JOIN_CODE_THROTTLE"]` | tuning | `"10/min"` | 0.41: per-account DRF rate (scope `workspace-join-code`) on `GET join-codes/<code>` and `POST join-requests` — the enumeration backstop for a hand-typed code; `None` disables |
 | `STAPEL_WORKSPACES["JOIN_REQUEST_DEFAULT_ROLE"]` | axis | `"member"` | 0.41: role an approval grants when the approver names none |
+| `STAPEL_WORKSPACES["WORKSPACES_INVITATIONS"]` | route axis (bool, `no_env`) | `True` | 0.43: mounts the email-invitation block (invite, admin invitation list/revoke/name/resend, token accept/preview/decline/claim). See "Route axes" below |
+| `STAPEL_WORKSPACES["WORKSPACES_PHONE_INVITATIONS"]` | route axis (bool, `no_env`) | `False` | 0.43: the `phones` field of `POST <ws>/members/invite`; off = field absent, `phones` refused with `error.400.phone_invitations_disabled`, no phone invitation created, resent or texted, `W003` silent. Needs `WORKSPACES_INVITATIONS` (`E013`) |
+| `STAPEL_WORKSPACES["WORKSPACES_MY_INVITATIONS"]` | route axis (bool, `no_env`) | `False` | 0.43: mounts `me/invitations` + `me/invitations/<id>/accept`. Needs `WORKSPACES_INVITATIONS` (`E013`) |
+| `STAPEL_WORKSPACES["WORKSPACES_JOIN_CODES"]` | route axis (bool, `no_env`) | `False` | 0.43: mounts join codes + join requests; off = a stored `join_code` admits nobody. A join-request hook configured while off is `E014` |
+| `STAPEL_WORKSPACES["WORKSPACES_PROVISIONING"]` | route axis (bool, `no_env`) | `True` | 0.43: mounts `members/provision` + the administrative password reset; a provisioning knob set while off is `W004` |
+| `STAPEL_WORKSPACES["WORKSPACES_INTERNAL_API"]` | route axis (bool, `no_env`) | `True` | 0.43: mounts `internal/...`; core's workspaces client and its preflight probe call them in a split deployment — leave on unless nothing calls them |
 | `STAPEL_WORKSPACES["AUDIT_STREAM"]` | axis | `"workspace.audit"` | The event-store stream the journal is written to and read from (one stream per journal; the workspace is the `workspace_id` payload filter). Retention/rollups/backends key on this name via `STAPEL_EVENTSTORE` (`RETENTION`, `ROUTES`); `manage.py audit_trail` discovers it by the `*.audit` convention |
 | `FRONTEND_URL` | flat Django setting | `""` | Base URL for the frontend links in letters: `/invite/{token}` (invite), `/login` (provisioned account), `/settings/security` (mfa_suspension), `/workspaces/{slug}` (mfa_restored) |
 | `STAPEL_COMM` / `STAPEL_BUS_BACKEND` | core namespaces (`stapel_core.comm.config`, `stapel_core.bus`) | — | Transport for all emits/consumes/function calls (in-process in a monolith, bus in microservices) — deployment config, not code |
@@ -203,6 +209,73 @@ questions so the swap holds no membership rules of its own:
   one failed call during an auth outage.
   A chat provider maps `scope_members` → `members_among` and
   `capability_holders` → `holders_among`.
+
+### Route axes and `GET v1/capabilities` (0.43)
+
+`include("stapel_workspaces.urls")` mounts what the configuration enables.
+Each block is a factory in `urls_v1.py` (`get_<block>_urls(enabled=None)`,
+re-exported from `urls.py`; `enabled=True/False` overrides the flags for a
+host assembling its own URLconf) gated through core's
+`stapel_core.django.surface.gated_urls("workspaces.<block>", …)`, recorded in
+the local `GATE_REGISTRY` and core's `SURFACE_REGISTRY` (a block forced on
+against its flags is `stapel_core.surface.W001`). An axis that is off: the
+routes 404 and are absent from the runtime OpenAPI schema. The bool axes are
+settings only (`no_env`): the host reads its own environment and passes the
+values in `STAPEL_WORKSPACES`. Existing surfaces stay on, new surfaces are
+off by default. The published `docs/schema.json` is emitted with every axis
+on (`_codegen_settings.FULL_SURFACE`).
+
+| Route (under `v1/`) | Block | Axis | Default |
+|---|---|---|---|
+| `capabilities` | `capabilities` | always on: the frontend asks which surfaces exist before rendering any | on |
+| `""` (list/create), `roles`, `instance`, `me/preferred-workspace`, `<ws>` | `workspaces` | always on: the module itself (creation is decided by `WORKSPACE_CREATE_POLICY` in the view, 403) | on |
+| `<ws>/members`, `<ws>/members/<uid>`, `<ws>/members/<uid>/name` | `members` | always on: the roster and its management | on |
+| `<ws>/audit` | `audit` | always on: the membership history | on |
+| `error-keys/` | `error_keys` | always on: translation collector, out of the product contract | on |
+| `<ws>/members/invite`, `<ws>/invitations`, `<ws>/invitations/<id>/revoke`, `<ws>/invitations/<id>/name`, `<ws>/invitations/<id>/resend`, `invitations/accept`, `invitations/<token>`, `invitations/<token>/decline`, `invitations/<token>/claim` | `invitations` | `WORKSPACES_INVITATIONS` | on |
+| (field `phones` of `<ws>/members/invite`) | — | `WORKSPACES_PHONE_INVITATIONS` | off |
+| `me/invitations`, `me/invitations/<id>/accept` | `my_invitations` | `WORKSPACES_MY_INVITATIONS` | off |
+| `me/join-requests`, `me/join-requests/<id>`, `me/join-requests/<id>/cancel`, `join-codes/<code>`, `join-requests`, `<ws>/join-code` (GET/DELETE), `<ws>/join-code/rotate`, `<ws>/join-requests`, `<ws>/join-requests/<id>/approve`, `<ws>/join-requests/<id>/decline` | `join_codes` | `WORKSPACES_JOIN_CODES` | off |
+| `me/access` | `access` | ANY of `WORKSPACES_PHONE_INVITATIONS`, `WORKSPACES_MY_INVITATIONS`, `WORKSPACES_JOIN_CODES` (`ACCESS_STATE_FLAGS`) | off |
+| `<ws>/members/provision`, `<ws>/members/<uid>/password/reset` | `provisioning` | `WORKSPACES_PROVISIONING` | on |
+| `internal/<ws>/members/<uid>`, `internal/users/<uid>/personal` | `internal_api` | `WORKSPACES_INTERNAL_API` | on |
+
+Behind the routes, the off state holds where a host calls the services:
+`create_invitation` / `invite_members` / `resend_invitation` raise
+`services.PhoneInvitationsDisabled` for a phone anchor and no SMS is
+requested; `workspace_by_join_code` (every consumer of a code reads it) is
+`None`; `me/access` reports `invited` by email only with my invitations on,
+by phone only with phone invitations on, and `pending` only with join codes
+on (`member`, `suspended`, `revoked` always). `invitations_addressed_to` looks
+at phone anchors only while phone invitations are on. An invitation that is
+already out keeps working through its token link. The builtin roles keep
+`members.join_code.manage` and `members.requests.decide` in `GET roles`
+whatever the axis says — harmless, nothing acts on them while the block is
+off.
+
+**`GET v1/capabilities`** — `WorkspacesCapabilitiesView`, `AllowAny`, no
+authentication classes, built by `services.surface_capabilities()` from the
+same flag tuples the URLconf gates with (`urls_v1.INVITATIONS_FLAGS`,
+`PHONE_INVITATIONS_FLAGS`, `MY_INVITATIONS_FLAGS`, `JOIN_CODES_FLAGS`,
+`ACCESS_STATE_FLAGS`, `PROVISIONING_FLAGS`, `INTERNAL_API_FLAGS`). Every key
+is always present:
+
+```json
+{"invitations": {"email": true, "phone": false, "mine": false},
+ "join_codes": false, "access_state": false, "provisioning": true,
+ "internal_api": true, "create_policy": "open"}
+```
+
+`invitations.phone` is true only while the invite route that carries the
+field is mounted too. `create_policy` is the effective
+`WORKSPACE_CREATE_POLICY` (`open` / `instance_owner` / `closed`) — a policy,
+not an axis.
+
+Boot checks: `stapel_workspaces.E013` (phone or my invitations on, invitations
+off), `E014` (`JOIN_REQUEST_VALIDATOR` or `JOIN_REQUEST_APPROVE_HOOK`
+configured while `WORKSPACES_JOIN_CODES` is off — names both settings),
+`W004` (`PROVISION_USER_CREDITS > 0` or `PROVISION_EMAIL_INITIAL_PASSWORD`
+while provisioning is off). `W003` runs only with phone invitations on.
 
 ### Membership entry (0.41): phone invitations, join codes, join requests
 

@@ -806,6 +806,11 @@ def _instance(call):
     return call(anonymous())
 
 
+@recipe("GET", "/capabilities")
+def _capabilities(call):
+    return call(anonymous())
+
+
 # ── service-to-service ───────────────────────────────────────────────────────
 
 
@@ -1154,6 +1159,8 @@ def test_every_read_is_also_driven_in_its_emptiest_state():
         ("GET", V1 + "/roles"),
         # Derived from STREET_LANDING_MODE alone — same reason.
         ("GET", V1 + "/instance"),
+        # Derived from the route axes and the create policy alone — same reason.
+        ("GET", V1 + "/capabilities"),
     }
     reads = {
         (method, path)

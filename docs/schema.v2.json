@@ -1059,7 +1059,8 @@
             "x-stapel-errors": [
               "error.400.invitation_already_used",
               "error.400.invitation_declined",
-              "error.400.invitation_revoked"
+              "error.400.invitation_revoked",
+              "error.400.phone_invitations_disabled"
             ]
           },
           "402": {
@@ -2607,7 +2608,8 @@
             "x-stapel-errors": [
               "error.400.invalid_invitation_phone",
               "error.400.invalid_role",
-              "error.400.payload_too_large"
+              "error.400.payload_too_large",
+              "error.400.phone_invitations_disabled"
             ]
           },
           "402": {
@@ -2838,6 +2840,46 @@
           "factors": null,
           "max_age": null,
           "level": "strict"
+        }
+      }
+    },
+    "/workspaces/api/v1/capabilities": {
+      "get": {
+        "operationId": "workspaces_api_v1_capabilities_retrieve",
+        "description": "Which surfaces this deployment serves (invitations, join codes, access state, provisioning, internal API) and who may create a workspace. Public, unauthenticated; every key always present.\n\n**Permissions:** `AllowAny`",
+        "tags": [
+          "Workspaces"
+        ],
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacesCapabilitiesResponse"
+                },
+                "examples": {
+                  "WorkspacesCapabilitiesResponse": {
+                    "value": {
+                      "invitations": {
+                        "email": true,
+                        "phone": false,
+                        "mine": false
+                      },
+                      "join_codes": false,
+                      "access_state": false,
+                      "provisioning": true,
+                      "internal_api": true,
+                      "create_policy": "open"
+                    }
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
         }
       }
     },
@@ -4308,6 +4350,15 @@
           "subject_id"
         ]
       },
+      "CreatePolicyEnum": {
+        "enum": [
+          "closed",
+          "instance_owner",
+          "open"
+        ],
+        "type": "string",
+        "description": "* `closed` - closed\n* `instance_owner` - instance_owner\n* `open` - open"
+      },
       "DisplayNameResponse": {
         "type": "object",
         "description": "What the name is after the write — the stored value, not the request.",
@@ -4656,6 +4707,32 @@
           "role",
           "status",
           "workspace_id"
+        ]
+      },
+      "InvitationSurfaceCapabilities": {
+        "type": "object",
+        "description": "Which invitation surfaces this deployment serves.",
+        "properties": {
+          "email": {
+            "type": "boolean",
+            "description": "Invite, the admin invitation list and the token-addressed accept / preview / decline / claim are mounted (WORKSPACES_INVITATIONS)",
+            "example": true
+          },
+          "phone": {
+            "type": "boolean",
+            "description": "POST {workspace_id}/members/invite takes phones (WORKSPACES_PHONE_INVITATIONS, with invitations on)",
+            "example": false
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "GET me/invitations and POST me/invitations/{id}/accept are mounted (WORKSPACES_MY_INVITATIONS)",
+            "example": false
+          }
+        },
+        "required": [
+          "email",
+          "mine",
+          "phone"
         ]
       },
       "JoinCodeLookupResponse": {
@@ -5797,6 +5874,62 @@
           "storage_used_bytes",
           "type",
           "updated_at"
+        ]
+      },
+      "WorkspacesCapabilitiesResponse": {
+        "type": "object",
+        "description": "Which workspace surfaces this deployment serves — read before rendering any of them.\n\nEvery key is present whatever the configuration; a false key means the\nroutes behind it are not mounted (404).",
+        "properties": {
+          "invitations": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InvitationSurfaceCapabilities"
+              }
+            ],
+            "description": "The invitation surfaces",
+            "example": {
+              "email": true,
+              "phone": false,
+              "mine": false
+            }
+          },
+          "create_policy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreatePolicyEnum"
+              }
+            ],
+            "description": "Who may create a workspace here: open / instance_owner / closed (the effective WORKSPACE_CREATE_POLICY)\n\n* `closed` - closed\n* `instance_owner` - instance_owner\n* `open` - open",
+            "example": "open"
+          },
+          "join_codes": {
+            "type": "boolean",
+            "description": "Join codes and join requests are mounted (WORKSPACES_JOIN_CODES)",
+            "example": false
+          },
+          "access_state": {
+            "type": "boolean",
+            "description": "GET me/access is mounted (any of phone invitations, my invitations, join codes)",
+            "example": false
+          },
+          "provisioning": {
+            "type": "boolean",
+            "description": "POST {workspace_id}/members/provision and the administrative password reset are mounted (WORKSPACES_PROVISIONING)",
+            "example": true
+          },
+          "internal_api": {
+            "type": "boolean",
+            "description": "The internal/ service-to-service routes are mounted (WORKSPACES_INTERNAL_API)",
+            "example": true
+          }
+        },
+        "required": [
+          "access_state",
+          "create_policy",
+          "internal_api",
+          "invitations",
+          "join_codes",
+          "provisioning"
         ]
       }
     },

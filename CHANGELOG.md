@@ -1,5 +1,79 @@
 # Changelog
 
+## [Unreleased]
+
+Needs a minor version. No migration. Floor `stapel-core>=0.101.0`
+(`stapel_core.django.surface`).
+
+### Added — route off-switch axes and `GET v1/capabilities`
+
+Existing surfaces stay on, new surfaces are off by default. Every URL block
+is mounted through core's `gated_urls`: an axis that is off leaves its routes
+unresolvable (404) and its operations out of the runtime OpenAPI schema. The
+axes are booleans in `STAPEL_WORKSPACES` and are never read from the
+environment (`no_env`); the host reads its own environment and passes the
+values in.
+
+| Axis | Default | Routes (under `v1/`) |
+|---|---|---|
+| `WORKSPACES_INVITATIONS` | `True` | `POST <ws>/members/invite`, `GET <ws>/invitations`, `POST <ws>/invitations/<id>/revoke`, `PATCH <ws>/invitations/<id>/name`, `POST <ws>/invitations/<id>/resend`, `POST invitations/accept`, `GET invitations/<token>`, `POST invitations/<token>/decline`, `POST invitations/<token>/claim` |
+| `WORKSPACES_PHONE_INVITATIONS` | `False` | no route: the `phones` field of `POST <ws>/members/invite` |
+| `WORKSPACES_MY_INVITATIONS` | `False` | `GET me/invitations`, `POST me/invitations/<id>/accept` |
+| `WORKSPACES_JOIN_CODES` | `False` | `GET me/join-requests`, `GET me/join-requests/<id>`, `POST me/join-requests/<id>/cancel`, `GET join-codes/<code>`, `POST join-requests`, `GET`/`DELETE <ws>/join-code`, `POST <ws>/join-code/rotate`, `GET <ws>/join-requests`, `POST <ws>/join-requests/<id>/approve`, `POST <ws>/join-requests/<id>/decline` |
+| `WORKSPACES_PROVISIONING` | `True` | `POST <ws>/members/provision`, `POST <ws>/members/<uid>/password/reset` |
+| `WORKSPACES_INTERNAL_API` | `True` | `GET internal/<ws>/members/<uid>`, `POST internal/users/<uid>/personal` (stapel-core's workspaces client and its preflight probe call them in a split deployment: leave on unless nothing calls them) |
+| any of phone invitations, my invitations, join codes | — | `GET me/access` |
+| always on | — | list/create, `roles`, `instance`, `me/preferred-workspace`, `<ws>`, members read/manage, `<ws>/audit`, `error-keys/`, `capabilities` |
+
+With the shipped defaults the mounted routes are exactly the 0.38.1 surface
+plus `capabilities`: a host that never used the 0.41 features upgrades with
+no setting change and no new route but that one.
+
+After upgrading from 0.41/0.42 a host that uses join codes and join
+requests, the 'my invitations' screen or phone invitations must set
+`WORKSPACES_JOIN_CODES` / `WORKSPACES_MY_INVITATIONS` /
+`WORKSPACES_PHONE_INVITATIONS` to True; a host with join-request hooks
+configured and the axis off fails `manage.py check` with a message naming
+the setting (`stapel_workspaces.E014`).
+
+- **`GET v1/capabilities`** — public (`AllowAny`, no authentication),
+  every key always present, booleans read from the same flag tuples the
+  URLconf gates with (`urls_v1.*_FLAGS`):
+  `{"invitations": {"email", "phone", "mine"}, "join_codes", "access_state",
+  "provisioning", "internal_api", "create_policy"}`. `create_policy` is the
+  effective `WORKSPACE_CREATE_POLICY` (not an axis; the create view still
+  answers 403).
+- **Phone invitations off**: `phones` is absent from the invite serializer
+  (and so from the runtime schema); a request with a non-empty `phones` is
+  refused with the new key `error.400.phone_invitations_disabled` (an
+  empty list is accepted); `create_invitation`, `invite_members` and
+  `resend_invitation` raise `services.PhoneInvitationsDisabled` for a phone
+  anchor before writing; no SMS is requested; `W003` runs only while the
+  axis is on. `payload` stays ungated: email invitations and the accept hook
+  use it too.
+- **Join codes off**: `services.workspace_by_join_code` answers `None`, so a
+  stored `Workspace.join_code` admits nobody (the code is kept and works
+  again once the axis is on).
+- **`me/access`** reports only what is on: `invited` by email needs my
+  invitations, by phone needs phone invitations, `pending` needs join codes.
+  `invitations_addressed_to(user, *, email=True, phone=None)` looks at phone
+  anchors only while phone invitations are on.
+- URL factories `get_capabilities_urls`, `get_workspaces_urls`,
+  `get_members_urls`, `get_invitations_urls`, `get_my_invitations_urls`,
+  `get_access_urls`, `get_join_codes_urls`, `get_provisioning_urls`,
+  `get_internal_urls`, `get_error_keys_urls` (`enabled=None`), re-exported
+  from `stapel_workspaces.urls`; `GATE_REGISTRY` names one entry per block.
+- Boot checks: `stapel_workspaces.E013` (phone or my invitations on with
+  invitations off), `E014` (a join-request hook configured with join codes
+  off), `W004` (`PROVISION_USER_CREDITS > 0` or
+  `PROVISION_EMAIL_INITIAL_PASSWORD` with provisioning off).
+- Contract: `docs/schema.json` is emitted with every axis on and gains
+  `GET /workspaces/api/v1/capabilities`; `docs/capabilities.json` lists the
+  six route axes with the operations they gate.
+- Core presets (`stapel_core.django.presets`) write `STAPEL_WORKSPACES` keys
+  but none of these axes: a preset that opens the requests door must also set
+  `WORKSPACES_JOIN_CODES` (a core follow-up).
+
 ## [0.42.1] — 2026-12-09
 
 Patch, no migration. Same floor `stapel-core>=0.100.0`. A host that calls

@@ -15,6 +15,10 @@
     "hash": "699f7ec74ed567e1",
     "text": "Los datos adjuntos son demasiado grandes (límite {limit} bytes)"
   },
+  "error.400.phone_invitations_disabled": {
+    "hash": "d06162ec810dc7a9",
+    "text": "Las invitaciones por número de teléfono no están disponibles aquí"
+  },
   "error.402.entitlement_required": {
     "hash": "5f8d76bc6f74a76d",
     "text": "El plan del propietario del espacio de trabajo no incluye esta función"

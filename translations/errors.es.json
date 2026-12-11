@@ -12,6 +12,7 @@
   "error.400.invitation_expired": "La invitación ha caducado",
   "error.400.invitation_revoked": "La invitación ha sido revocada",
   "error.400.payload_too_large": "Los datos adjuntos son demasiado grandes (límite {limit} bytes)",
+  "error.400.phone_invitations_disabled": "Las invitaciones por número de teléfono no están disponibles aquí",
   "error.400.workspace_slug_taken": "El slug del espacio de trabajo ya está en uso",
   "error.402.entitlement_required": "El plan del propietario del espacio de trabajo no incluye esta función",
   "error.402.member_limit_reached": "Se ha alcanzado el límite de miembros del espacio de trabajo ({limit})",

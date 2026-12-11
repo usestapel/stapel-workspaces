@@ -339,9 +339,14 @@ def check_phone_invitation_routed(app_configs, **kwargs):
     ``STAPEL_NOTIFICATIONS["TYPES"]`` entry, drops every invitation SMS
     while the invitation itself is created. Only the in-process case can be
     seen from here; a notifications service elsewhere is its own deploy.
+    Silent while ``WORKSPACES_PHONE_INVITATIONS`` is off: nothing is texted.
     """
     from django.apps import apps
 
+    from .conf import phone_invitations_on
+
+    if not phone_invitations_on():
+        return []
     if not apps.is_installed("stapel_notifications"):
         return []
     try:
@@ -391,3 +396,80 @@ def check_entry_hooks(app_configs, **kwargs):
                 id="stapel_workspaces.E012",
             ))
     return errors
+
+
+#: Route axes that only make sense with the invitation surface.
+_NEEDS_INVITATIONS = ("WORKSPACES_PHONE_INVITATIONS", "WORKSPACES_MY_INVITATIONS")
+#: Host seams that only ever run behind the join-request routes.
+_JOIN_REQUEST_HOOKS = ("JOIN_REQUEST_VALIDATOR", "JOIN_REQUEST_APPROVE_HOOK")
+
+
+def _configured(key: str) -> bool:
+    """A seam is configured when it is set, whether or not it imports (E012)."""
+    from .conf import workspaces_settings
+
+    try:
+        return getattr(workspaces_settings, key) is not None
+    except Exception:  # noqa: BLE001 - set but broken is still set
+        return True
+
+
+@checks.register(checks.Tags.compatibility)
+def check_route_axes(app_configs, **kwargs):
+    """Combinations of the ``WORKSPACES_*`` route axes that cannot work.
+
+    E013  phone invitations or my invitations on, invitations off: the
+          feature has no invitation to ride.
+    E014  a join-request hook is configured while join codes are off. A host
+          that used join requests before the axis existed would lose them
+          silently on upgrade; refuse until it says which it means.
+    W004  a provisioning knob is set while provisioning is off: it does
+          nothing.
+    """
+    from .conf import axis_on, email_initial_password, workspaces_settings
+
+    found = []
+    if not axis_on("WORKSPACES_INVITATIONS"):
+        for axis in _NEEDS_INVITATIONS:
+            if axis_on(axis):
+                found.append(checks.Error(
+                    f"STAPEL_WORKSPACES['{axis}'] is on but "
+                    "STAPEL_WORKSPACES['WORKSPACES_INVITATIONS'] is off: "
+                    "there is no invitation surface for it to extend.",
+                    hint="Turn WORKSPACES_INVITATIONS on, or turn "
+                         f"{axis} off.",
+                    id="stapel_workspaces.E013",
+                ))
+    if not axis_on("WORKSPACES_JOIN_CODES"):
+        for key in _JOIN_REQUEST_HOOKS:
+            if _configured(key):
+                found.append(checks.Error(
+                    f"STAPEL_WORKSPACES['{key}'] is configured but "
+                    "STAPEL_WORKSPACES['WORKSPACES_JOIN_CODES'] is off: join "
+                    "codes and join requests are not mounted, so the hook "
+                    "never runs.",
+                    hint="Set STAPEL_WORKSPACES['WORKSPACES_JOIN_CODES'] = True "
+                         "to keep join requests (off by default since the "
+                         f"axis exists), or remove {key}.",
+                    id="stapel_workspaces.E014",
+                ))
+    if not axis_on("WORKSPACES_PROVISIONING"):
+        knobs = []
+        credits = workspaces_settings.PROVISION_USER_CREDITS
+        try:
+            credits = 0 if isinstance(credits, bool) else float(str(credits).strip())
+        except (TypeError, ValueError):
+            credits = 0
+        if credits > 0:
+            knobs.append("PROVISION_USER_CREDITS")
+        if email_initial_password():
+            knobs.append("PROVISION_EMAIL_INITIAL_PASSWORD")
+        for knob in knobs:
+            found.append(checks.Warning(
+                f"STAPEL_WORKSPACES['{knob}'] is set but "
+                "STAPEL_WORKSPACES['WORKSPACES_PROVISIONING'] is off: nothing "
+                "provisions an account here, so it has no effect.",
+                hint="Turn WORKSPACES_PROVISIONING on, or drop the setting.",
+                id="stapel_workspaces.W004",
+            ))
+    return found

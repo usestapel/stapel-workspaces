@@ -1,5 +1,5 @@
 {
-  "_comment": "Hand-curated layer of docs/capabilities.json (capability-config.md §2 p.3). The emitter (stapel_workspaces/_capabilities.py) merges this over the derived axes; this module's settings namespace (STAPEL_WORKSPACES) mostly carries merge-registries and tuning. One CTO-facing axis as of the mandate-model vardict (2026-08-03, org-program #85) — STREET_LANDING_MODE — curated below; provides/requires/extension_points still feed the capability catalog. Keep language business-facing — it surfaces in CTO conversations, not in code.",
+  "_comment": "Hand-curated layer of docs/capabilities.json (capability-config.md §2 p.3). The emitter (stapel_workspaces/_capabilities.py) merges this over the derived axes; an axis present in conf.py DEFAULTS but missing here (or vice versa) is a loud emission error. Axes: STREET_LANDING_MODE (behavioural) and the WORKSPACES_* route axes (each mounts a URL block; GET v1/capabilities reports them). provides/requires/extension_points still feed the capability catalog. Keep language business-facing — it surfaces in CTO conversations, not in code.",
   "provides": "Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.",
   "requires": [
     {
@@ -65,6 +65,31 @@
       "business_label": "What an un-invited signup lands with",
       "summary": "Controls what a freshly registered account gets when it showed up on its own (no invitation) — read by resolve_landing_workspace(user, origin=\"street\"). \"personal\" (default) gives it its own Personal workspace and makes it that workspace's owner — the open self-serve / demo-cloud shape, unchanged from every release before this axis existed. \"none\" gives it no workspace at all: the account is a guest (permissions.is_guest) until an existing organization invites it — the closed-organization shape. Does not affect invited registrations, which always land through the separate accept-invitation path.",
       "behavior": "personal: ensure_personal_workspace(user) runs, the account becomes OWNER of a new Personal workspace; none: no workspace is created, the account has zero memberships until invited."
+    },
+    "WORKSPACES_INVITATIONS": {
+      "business_label": "Invite people by email",
+      "summary": "Admins invite people by email; the invitee accepts, declines or claims through a single-use link. On by default."
+    },
+    "WORKSPACES_PHONE_INVITATIONS": {
+      "business_label": "Invite people by phone number",
+      "summary": "Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations.",
+      "behavior": "A field, not a route: off, `phones` leaves the invite schema and is refused (error.400.phone_invitations_disabled); nothing is texted."
+    },
+    "WORKSPACES_MY_INVITATIONS": {
+      "business_label": "Show people the invitations waiting for them",
+      "summary": "A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default."
+    },
+    "WORKSPACES_JOIN_CODES": {
+      "business_label": "Join by code, with admin approval",
+      "summary": "People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody."
+    },
+    "WORKSPACES_PROVISIONING": {
+      "business_label": "Admins create accounts for their people",
+      "summary": "Admins create accounts for their people and reset their passwords. On by default."
+    },
+    "WORKSPACES_INTERNAL_API": {
+      "business_label": "Membership checks for other services",
+      "summary": "Membership checks for other services of a split deployment. On by default; leave on unless nothing calls it."
     }
   },
   "surface_roots": [
@@ -429,6 +454,10 @@
     "cancel_join_request": {
       "kind": "gate_function",
       "intent": "The requester withdraws a pending join request."
+    },
+    "surface_capabilities": {
+      "kind": "factory",
+      "intent": "What GET v1/capabilities answers: the mounted surfaces, read from the URLconf's own flag tuples."
     }
   }
 }

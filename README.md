@@ -26,11 +26,11 @@ pip install stapel-workspaces
 |---|---|
 | Version | `0.42.1` |
 | Python | `>=3.11` (3.11, 3.12, 3.13, 3.14) |
-| HTTP operations | 41 |
-| Config axes | 1 |
-| Usage surface | 85 |
+| HTTP operations | 42 |
+| Config axes | 7 |
+| Usage surface | 86 |
 | Extension points | 6 |
-| Error codes | 83 |
+| Error codes | 84 |
 | Fleet dependencies | [`stapel-auth`](https://github.com/usestapel/stapel-auth) (optional) · [`stapel-billing`](https://github.com/usestapel/stapel-billing) (optional) · [`stapel-core`](https://github.com/usestapel/stapel-core) · [`stapel-notifications`](https://github.com/usestapel/stapel-notifications) (optional) · [`stapel-profiles`](https://github.com/usestapel/stapel-profiles) (optional) |
 
 ## Documentation

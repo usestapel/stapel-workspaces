@@ -122,6 +122,9 @@ _MACHINE_RU = {
         "У вас уже есть заявка на вступление, ожидающая решения",
     "error.409.join_request_not_pending":
         "По этой заявке уже принято решение, или она отозвана",
+    # 0.43 route axes.
+    "error.400.phone_invitations_disabled":
+        "Приглашения по номеру телефона здесь недоступны",
 }
 
 _MACHINE_ES = {
@@ -182,6 +185,9 @@ _MACHINE_ES = {
         "Ya tienes aquí una solicitud de ingreso pendiente de decisión",
     "error.409.join_request_not_pending":
         "Esta solicitud de ingreso ya se decidió o fue retirada",
+    # 0.43 route axes.
+    "error.400.phone_invitations_disabled":
+        "Las invitaciones por número de teléfono no están disponibles aquí",
 }
 
 #: language -> machine-translation table, consulted for the keys the

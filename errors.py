@@ -67,6 +67,9 @@ ERR_404_JOIN_CODE_NOT_FOUND = "error.404.join_code_not_found"
 ERR_404_JOIN_REQUEST_NOT_FOUND = "error.404.join_request_not_found"
 ERR_409_JOIN_REQUEST_PENDING = "error.409.join_request_pending"
 ERR_409_JOIN_REQUEST_NOT_PENDING = "error.409.join_request_not_pending"
+#: A phone invitation asked of a deployment that has them off
+#: (``WORKSPACES_PHONE_INVITATIONS``): refused, never silently dropped.
+ERR_400_PHONE_INVITATIONS_DISABLED = "error.400.phone_invitations_disabled"
 
 # Display-name keys BORROWED from stapel-profiles, not minted here.
 #
@@ -150,6 +153,7 @@ WORKSPACES_ERRORS = {
     ERR_404_JOIN_REQUEST_NOT_FOUND: "Join request not found",
     ERR_409_JOIN_REQUEST_PENDING: "You already have a join request waiting for a decision here",
     ERR_409_JOIN_REQUEST_NOT_PENDING: "This join request has already been decided or withdrawn",
+    ERR_400_PHONE_INVITATIONS_DISABLED: "Invitations by phone number are not available here",
     ERR_503_PROFILES_NOT_CONFIGURED: (
         "This deployment has no profiles service configured, so a display "
         "name cannot be written here"
@@ -338,6 +342,7 @@ WORKSPACES_REMEDIATION = {
     ERR_404_JOIN_REQUEST_NOT_FOUND: "fix_input",
     ERR_409_JOIN_REQUEST_PENDING: "fix_input",
     ERR_409_JOIN_REQUEST_NOT_PENDING: "fix_input",
+    ERR_400_PHONE_INVITATIONS_DISABLED: "fix_input",
     ERR_400_DISPLAY_NAME_TOO_SHORT: "fix_input",
     ERR_400_DISPLAY_NAME_FORBIDDEN_CHARS: "fix_input",
     ERR_400_DISPLAY_NAME_EMOJI: "fix_input",

@@ -161,6 +161,11 @@ def settings_kwargs(
         },
         SERVICE_NAME="workspaces",
         FRONTEND_URL="https://app.example.com",
+        # Every route axis on: the published schema names every operation
+        # any deployment may turn on, and the suite runs against the whole
+        # surface. Tests of the shipped defaults build their own URLconf
+        # (tests/surface_helpers.py).
+        STAPEL_WORKSPACES=dict(FULL_SURFACE),
         # Skip migrations — create tables directly from models. PostgreSQL
         # runs them instead: it checks the foreign keys of a synced table at
         # once, and the concurrency tests should meet the shipped schema.
@@ -203,6 +208,29 @@ def settings_kwargs(
             "EXCEPTION_HANDLER": "stapel_core.django.api.errors.stapel_exception_handler",
         }
     return kwargs
+
+
+#: Every route axis on. The contract emitter and the suite run against this.
+FULL_SURFACE = {
+    "WORKSPACES_INVITATIONS": True,
+    "WORKSPACES_PHONE_INVITATIONS": True,
+    "WORKSPACES_MY_INVITATIONS": True,
+    "WORKSPACES_JOIN_CODES": True,
+    "WORKSPACES_PROVISIONING": True,
+    "WORKSPACES_INTERNAL_API": True,
+}
+
+#: The axes whose PRODUCT default is off but which the suite (written before
+#: they existed) reads as on. Overlaid on the test process's settings object
+#: only (conftest.py), so a test that sets a partial STAPEL_WORKSPACES keeps
+#: them on; the shipped defaults are ``stapel_workspaces.conf.DEFAULTS``.
+SUITE_OPEN_DEFAULTS = {
+    key: True for key in (
+        "WORKSPACES_PHONE_INVITATIONS",
+        "WORKSPACES_MY_INVITATIONS",
+        "WORKSPACES_JOIN_CODES",
+    )
+}
 
 
 # The multi-module common path prefix drf-spectacular auto-detects in the monolith

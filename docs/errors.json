@@ -260,6 +260,14 @@
     "owner": "stapel_workspaces"
   },
   {
+    "code": "error.400.phone_invitations_disabled",
+    "status": 400,
+    "params": [],
+    "remediation": "fix_input",
+    "en": "Invitations by phone number are not available here",
+    "owner": "stapel_workspaces"
+  },
+  {
     "code": "error.400.too_many_ids",
     "status": 400,
     "params": [

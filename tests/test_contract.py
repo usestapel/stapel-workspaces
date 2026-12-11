@@ -76,11 +76,11 @@ TRIAD = ("schema.json", "flows.json", "errors.json")
 # (WORK-01/02/03): the workspace lock and the serialized membership writes,
 # the MFA enforcement record with its verification/retry seams, and the
 # provisioning saga with its reconciliation. The budget stays enforced,
-# just at 8500 (7000 -> 8000 for the 0.41 membership-entry surface, 8000 ->
-# 8500 for the 0.42 batch membership answers and the connectors switch) —
-# keep it in step with the Makefile.
+# just at 9000 (7000 -> 8000 for the 0.41 membership-entry surface, 8000 ->
+# 8500 for the 0.42 batch membership answers and the connectors switch,
+# 8500 -> 9000 for the 0.43 route axes) — keep it in step with the Makefile.
 ARTIFACTS = TRIAD + ("schema.v2.json", "capabilities.json", "llms.txt")
-LLMS_TXT_BUDGET = "8500"
+LLMS_TXT_BUDGET = "9000"
 
 
 def _emit(out_dir: Path) -> None:
@@ -221,17 +221,56 @@ def _capabilities() -> dict:
     return json.loads((DOCS / "capabilities.json").read_text())
 
 
-def test_capabilities_has_the_street_landing_mode_axis():
-    """One CTO-facing axis (mandate-model vardict 2026-08-03, org-program #85).
+#: The configuration axes of this module: one behavioural (STREET_LANDING_MODE,
+#: mandate-model vardict 2026-08-03) and the six route axes (0.43). Every other
+#: STAPEL_WORKSPACES key is a merge-registry (ROLES, CAPABILITY_LEVELS), a seam
+#: or a tuning knob; WORKSPACE_CREATE_POLICY is a policy the create view
+#: answers, reported by GET v1/capabilities but not an axis.
+_EXPECTED_AXES = {
+    "STREET_LANDING_MODE": ("enum", "personal"),
+    "WORKSPACES_INVITATIONS": ("bool", True),
+    "WORKSPACES_PHONE_INVITATIONS": ("bool", False),
+    "WORKSPACES_MY_INVITATIONS": ("bool", False),
+    "WORKSPACES_JOIN_CODES": ("bool", False),
+    "WORKSPACES_PROVISIONING": ("bool", True),
+    "WORKSPACES_INTERNAL_API": ("bool", True),
+}
 
-    STREET_LANDING_MODE is the only settings key promoted to an axis — every
-    other STAPEL_WORKSPACES key is a merge-registry (ROLES,
-    CAPABILITY_LEVELS) or a tuning knob (capability-config.md §2).
-    """
+#: Route axis -> the published operations it gates (its own block, plus the
+#: OR-gated me/access for the three entry features).
+_ACCESS_OP = "workspaces_api_v1_me_access_retrieve"
+
+
+def test_capabilities_axes_inventory():
     axes = {a["key"]: a for a in _capabilities()["axes"]}
-    assert set(axes) == {"STREET_LANDING_MODE"}
-    assert axes["STREET_LANDING_MODE"]["default"] == "personal"
-    assert axes["STREET_LANDING_MODE"]["kind"] == "enum"
+    assert set(axes) == set(_EXPECTED_AXES)
+    for key, (kind, default) in _EXPECTED_AXES.items():
+        assert (axes[key]["kind"], axes[key]["default"]) == (kind, default), key
+
+
+def test_the_axis_rule_selects_exactly_the_expected_axes():
+    from stapel_workspaces._capabilities import IS_AXIS
+    from stapel_workspaces.conf import DEFAULTS
+
+    assert {k for k in DEFAULTS if IS_AXIS(k)} == set(_EXPECTED_AXES)
+    assert not IS_AXIS("WORKSPACE_CREATE_POLICY")
+
+
+def test_each_route_axis_gates_operations_in_the_published_schema():
+    axes = {a["key"]: a for a in _capabilities()["axes"]}
+    for key in ("WORKSPACES_INVITATIONS", "WORKSPACES_MY_INVITATIONS",
+                "WORKSPACES_JOIN_CODES", "WORKSPACES_PROVISIONING",
+                "WORKSPACES_INTERNAL_API"):
+        assert axes[key]["gates"]["operations"], key
+    # Phone invitations gate a field, not a route: their only operation is
+    # the OR-gated access state, shared with the two other entry features.
+    assert axes["WORKSPACES_PHONE_INVITATIONS"]["gates"]["operations"] == [_ACCESS_OP]
+    assert axes["WORKSPACES_PHONE_INVITATIONS"]["gates"]["co_gates"] == [
+        "WORKSPACES_JOIN_CODES", "WORKSPACES_MY_INVITATIONS",
+    ]
+    assert axes["WORKSPACES_PHONE_INVITATIONS"]["gates"]["behavior"]
+    for key in ("WORKSPACES_MY_INVITATIONS", "WORKSPACES_JOIN_CODES"):
+        assert _ACCESS_OP in axes[key]["gates"]["operations"]
 
 
 def test_capabilities_operations_total_matches_schema():
@@ -256,9 +295,11 @@ def test_capabilities_envelope():
 
 
 def test_capabilities_stale_meta_axis_fails_loudly():
-    """A curated axis entry for a module with no axes must be an emission ERROR."""
+    """A curated axis entry that is not an axis of conf.py is an emission ERROR."""
     from stapel_tools.capabilities import build_capabilities
 
+    from stapel_workspaces._capabilities import AXIS_GROUP, IS_AXIS
+    from stapel_workspaces.conf import DEFAULTS
     from stapel_workspaces.urls import GATE_REGISTRY
 
     schema = json.loads((DOCS / "schema.json").read_text())
@@ -270,13 +311,39 @@ def test_capabilities_stale_meta_axis_fails_loudly():
         build_capabilities(
             module="stapel-workspaces",
             version="0.0.0",
-            defaults={},
+            defaults=DEFAULTS,
             registry=GATE_REGISTRY,
             schema=schema,
             meta=broken,
-            is_axis=lambda k: False,
-            axis_group=lambda k: "unreachable",
-            canonical_prefix="/workspaces/api",
+            is_axis=IS_AXIS,
+            axis_group=AXIS_GROUP,
+            canonical_prefix="/workspaces/api/v1",
+        )
+
+
+def test_capabilities_missing_meta_axis_fails_loudly():
+    """A route axis in conf.py DEFAULTS with no curated entry is an emission ERROR."""
+    from stapel_tools.capabilities import build_capabilities
+
+    from stapel_workspaces._capabilities import AXIS_GROUP, IS_AXIS
+    from stapel_workspaces.conf import DEFAULTS
+    from stapel_workspaces.urls import GATE_REGISTRY
+
+    schema = json.loads((DOCS / "schema.json").read_text())
+    broken = json.loads((DOCS / "capabilities.meta.json").read_text())
+    del broken["axes"]["WORKSPACES_JOIN_CODES"]
+
+    with pytest.raises(SystemExit, match="WORKSPACES_JOIN_CODES"):
+        build_capabilities(
+            module="stapel-workspaces",
+            version="0.0.0",
+            defaults=DEFAULTS,
+            registry=GATE_REGISTRY,
+            schema=schema,
+            meta=broken,
+            is_axis=IS_AXIS,
+            axis_group=AXIS_GROUP,
+            canonical_prefix="/workspaces/api/v1",
         )
 
 

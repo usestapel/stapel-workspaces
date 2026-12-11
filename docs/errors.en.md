@@ -1,6 +1,6 @@
 # Errors — English
 
-`83` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
+`84` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
 
 | Code | Status | Params | Remediation | Text |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@
 | `error.400.invitation_expired` | 400 | — | `contact_support` | Invitation has expired |
 | `error.400.invitation_revoked` | 400 | — | `contact_support` | Invitation has been revoked |
 | `error.400.payload_too_large` | 400 | `limit` | `fix_input` | The attached data is too large (limit {limit} bytes) |
+| `error.400.phone_invitations_disabled` | 400 | — | `fix_input` | Invitations by phone number are not available here |
 | `error.400.too_many_ids` | 400 | `requested`, `limit` | `fix_input` | Too many ids: {requested} requested, at most {limit} per batch request |
 | `error.400.validation_error` | 400 | — | `fix_input` | Validation error |
 | `error.400.verification_failed` | 400 | — | `verify` | Verification failed |

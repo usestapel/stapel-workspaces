@@ -52,6 +52,10 @@
       "hash": "699f7ec74ed567e1",
       "origin": "llm"
     },
+    "error.400.phone_invitations_disabled": {
+      "hash": "d06162ec810dc7a9",
+      "origin": "llm"
+    },
     "error.400.workspace_slug_taken": {
       "hash": "5528c5aa163c1eba",
       "origin": "seed:stapel-builtin"
@@ -208,6 +212,10 @@
     },
     "error.400.payload_too_large": {
       "hash": "699f7ec74ed567e1",
+      "origin": "llm"
+    },
+    "error.400.phone_invitations_disabled": {
+      "hash": "d06162ec810dc7a9",
       "origin": "llm"
     },
     "error.400.workspace_slug_taken": {

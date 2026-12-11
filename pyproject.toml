@@ -54,7 +54,10 @@ dependencies = [
     # list's landing write and the detail read's recency stamp skip a
     # delegated (read-only) token; and the committed contract carries the
     # error code that release adds.
-    "stapel-core>=0.100.0,<1.0",
+    # 0.101.0 floor: stapel_core.django.surface (gated_urls, flags_on, the
+    # surface boot checks) — every URL block of urls_v1.py is mounted
+    # through it.
+    "stapel-core>=0.101.0,<1.0",
     # Phone invitation anchors are normalised to E.164 exactly the way
     # stapel-auth normalises the phone it verifies (stapel_workspaces.phones).
     "phonenumbers>=8.13",
