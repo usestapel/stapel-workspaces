@@ -16,13 +16,13 @@ Settings keys; `default` is what you get by saying nothing. Turning an axis off 
   Admins invite people by email; the invitee accepts, declines or claims through a single-use link. On by default.
   gates 9 operation(s)
 - WORKSPACES_JOIN_CODES [bool, default false] — Join by code, with admin approval
-  People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody.
+  People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody. Only me/access stays while another entry axis is on.
   gates 12 operation(s); kept mounted by WORKSPACES_MY_INVITATIONS, WORKSPACES_PHONE_INVITATIONS
 - WORKSPACES_MY_INVITATIONS [bool, default false] — Show people the invitations waiting for them
-  A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default.
+  A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default. Only me/access stays while another entry axis is on.
   gates 3 operation(s); kept mounted by WORKSPACES_JOIN_CODES, WORKSPACES_PHONE_INVITATIONS
 - WORKSPACES_PHONE_INVITATIONS [bool, default false] — Invite people by phone number
-  Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations.
+  Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations. Only me/access stays while another entry axis is on.
   gates 1 operation(s); kept mounted by WORKSPACES_JOIN_CODES, WORKSPACES_MY_INVITATIONS
 - WORKSPACES_PROVISIONING [bool, default true] — Admins create accounts for their people
   Admins create accounts for their people and reset their passwords. On by default.

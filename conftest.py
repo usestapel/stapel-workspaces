@@ -16,11 +16,10 @@ def pytest_configure(config):
 
         settings.configure(**settings_kwargs())
 
-    # The suite is written against the whole surface: a test that overrides
-    # STAPEL_WORKSPACES with a partial dict keeps the 0.41 features on, as
-    # before they got route axes. Only this process's settings object is
-    # overlaid; tests of the shipped defaults put DEFAULTS back
-    # (tests/surface_helpers.shipped_defaults).
+    # The suite runs against the whole surface: a test that overrides
+    # STAPEL_WORKSPACES with a partial dict keeps the off-by-default entry
+    # axes on. Only this process's settings object is overlaid; tests of the
+    # shipped defaults put DEFAULTS back (tests/surface_helpers.shipped_defaults).
     from stapel_workspaces._codegen_settings import SUITE_OPEN_DEFAULTS
     from stapel_workspaces.conf import workspaces_settings
 

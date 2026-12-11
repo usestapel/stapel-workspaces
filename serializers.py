@@ -185,11 +185,21 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
 
     def get_fields(self):
         # Phone invitations off: the field does not exist for this
-        # deployment, so its runtime schema does not offer it.
+        # deployment and emails are the only anchor, so they are required.
         fields = super().get_fields()
         if not phone_invitations_on():
             fields.pop("phones", None)
+            fields["emails"].required = True
         return fields
+
+    def to_internal_value(self, data):
+        # Phones sent to a deployment that has them off are refused, not
+        # dropped: the inviter would believe those people were invited.
+        if not phone_invitations_on() and hasattr(data, "get") and data.get("phones"):
+            raise serializers.ValidationError(
+                {"phones": StapelValidationError(ERR_400_PHONE_INVITATIONS_DISABLED).detail}
+            )
+        return super().to_internal_value(data)
 
     def validate_role(self, value):
         # Validated against the EFFECTIVE registry (builtin + settings
@@ -200,6 +210,8 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
         return value
 
     def validate_emails(self, value):
+        if not value and not phone_invitations_on():
+            raise serializers.ValidationError("At least one email is required")  # noqa: R002
         return [e.lower().strip() for e in (value or [])]
 
     def validate_phones(self, value):
@@ -215,11 +227,6 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
         return _checked_payload(value)
 
     def validate(self, attrs):
-        # Phones sent to a deployment that has them off are refused, not
-        # dropped: the inviter would believe those people were invited.
-        raw = getattr(self, "initial_data", None)
-        if not phone_invitations_on() and hasattr(raw, "get") and raw.get("phones"):
-            raise StapelValidationError(ERR_400_PHONE_INVITATIONS_DISABLED)
         attrs = super().validate(attrs)
         if not (_attr(attrs, "emails") or _attr(attrs, "phones")):
             raise serializers.ValidationError("At least one email or phone is required")  # noqa: R002

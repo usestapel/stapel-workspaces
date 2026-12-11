@@ -38,7 +38,7 @@ PYTHON ?= python3
 # membership-entry surface (0.41: join codes, join requests, access state,
 # the invitation-anchor predicates); 8000 -> 8500 for the batch membership
 # answers fan-out needs and the per-workspace connectors switch (0.42);
-# 8500 -> 9000 for the six route axes (0.43), each with its own line.
+# 8500 -> 9000 for the six route axes, each with its own line.
 # contract-check below enforces the same ceiling; it does not disable the
 # check.
 #

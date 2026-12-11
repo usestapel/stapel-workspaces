@@ -39,7 +39,7 @@ ROUTES = [
     # Instance shape — public, unauthenticated: read by someone who is no
     # longer anyone to the workspace (kicked out or left on their own).
     ("instance-shape", {}, f"{MOUNT}/v1/instance"),
-    # 0.43: which surfaces this deployment serves. No trailing slash, and
+    # Which surfaces this deployment serves. No trailing slash, and
     # resolved by name, so it cannot be read as a workspace id.
     ("workspace-capabilities", {}, f"{MOUNT}/v1/capabilities"),
     # The caller's own stated home workspace — user-scoped, so it is a

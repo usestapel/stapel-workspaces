@@ -404,6 +404,27 @@ _NEEDS_INVITATIONS = ("WORKSPACES_PHONE_INVITATIONS", "WORKSPACES_MY_INVITATIONS
 _JOIN_REQUEST_HOOKS = ("JOIN_REQUEST_VALIDATOR", "JOIN_REQUEST_APPROVE_HOOK")
 
 
+#: Join-code settings that only ever act behind the join-code routes.
+_JOIN_CODE_KNOBS = ("JOIN_CODE_LENGTH", "JOIN_CODE_THROTTLE", "JOIN_REQUEST_DEFAULT_ROLE")
+
+
+def _set_by_host(key: str) -> bool:
+    """*key* comes from the host (namespace dict, flat setting or env), not the default."""
+    import os
+
+    from django.conf import settings
+
+    from .conf import workspaces_settings
+
+    if key in (getattr(settings, workspaces_settings.namespace, None) or {}):
+        return True
+    if hasattr(settings, key):
+        return True
+    return workspaces_settings._env_allowed(key) and any(
+        name in os.environ for name in workspaces_settings.env_var_names(key)
+    )
+
+
 def _configured(key: str) -> bool:
     """A seam is configured when it is set, whether or not it imports (E012)."""
     from .conf import workspaces_settings
@@ -420,11 +441,12 @@ def check_route_axes(app_configs, **kwargs):
 
     E013  phone invitations or my invitations on, invitations off: the
           feature has no invitation to ride.
-    E014  a join-request hook is configured while join codes are off. A host
-          that used join requests before the axis existed would lose them
-          silently on upgrade; refuse until it says which it means.
+    E014  a join-request hook is configured while join codes are off: the
+          hook never runs; refuse until the host says which it means.
     W004  a provisioning knob is set while provisioning is off: it does
           nothing.
+    W005  a join-code knob is set by the host while join codes are off: the
+          host configured a feature this deployment does not serve.
     """
     from .conf import axis_on, email_initial_password, workspaces_settings
 
@@ -449,9 +471,20 @@ def check_route_axes(app_configs, **kwargs):
                     "codes and join requests are not mounted, so the hook "
                     "never runs.",
                     hint="Set STAPEL_WORKSPACES['WORKSPACES_JOIN_CODES'] = True "
-                         "to keep join requests (off by default since the "
-                         f"axis exists), or remove {key}.",
+                         f"to serve join requests (off by default), or remove {key}.",
                     id="stapel_workspaces.E014",
+                ))
+    if not axis_on("WORKSPACES_JOIN_CODES"):
+        for key in _JOIN_CODE_KNOBS:
+            if _set_by_host(key):
+                found.append(checks.Warning(
+                    f"STAPEL_WORKSPACES['{key}'] is set but "
+                    "STAPEL_WORKSPACES['WORKSPACES_JOIN_CODES'] is off: join "
+                    "codes and join requests are not served, so it has no "
+                    "effect.",
+                    hint="Set STAPEL_WORKSPACES['WORKSPACES_JOIN_CODES'] = True "
+                         f"to serve join codes, or drop {key}.",
+                    id="stapel_workspaces.W005",
                 ))
     if not axis_on("WORKSPACES_PROVISIONING"):
         knobs = []
@@ -471,5 +504,76 @@ def check_route_axes(app_configs, **kwargs):
                 "provisions an account here, so it has no effect.",
                 hint="Turn WORKSPACES_PROVISIONING on, or drop the setting.",
                 id="stapel_workspaces.W004",
+            ))
+    return found
+
+
+#: A dormant-data count stops here and reports "at least".
+DORMANT_COUNT_CAP = 1000
+
+
+def _bounded_count(queryset) -> str:
+    n = queryset[: DORMANT_COUNT_CAP + 1].count()
+    return f"at least {DORMANT_COUNT_CAP}" if n > DORMANT_COUNT_CAP else str(n)
+
+
+def _dormant_rows(alias: str) -> list[tuple[str, str, str]]:
+    """``(axis, count, what)`` for rows a switched-off entry axis leaves unused."""
+    from .conf import join_codes_on, phone_invitations_on
+    from .models import JoinRequest, Workspace, WorkspaceInvitation
+
+    dormant = []
+    if not join_codes_on():
+        codes = Workspace.objects.using(alias).filter(join_code__isnull=False)
+        if codes.exists():
+            dormant.append((
+                "WORKSPACES_JOIN_CODES", _bounded_count(codes),
+                "workspace(s) hold a join code nobody can use",
+            ))
+        waiting = JoinRequest.objects.using(alias).pending()
+        if waiting.exists():
+            dormant.append((
+                "WORKSPACES_JOIN_CODES", _bounded_count(waiting),
+                "pending join request(s) nobody can decide",
+            ))
+    if not phone_invitations_on():
+        phones = WorkspaceInvitation.objects.using(alias).pending().exclude(phone="")
+        if phones.exists():
+            dormant.append((
+                "WORKSPACES_PHONE_INVITATIONS", _bounded_count(phones),
+                "live phone invitation(s): their links still accept, but "
+                "they cannot be resent and are not listed to the invitee",
+            ))
+    return dormant
+
+
+@checks.register(checks.Tags.database)
+def check_dormant_entry_data(app_configs, databases=None, **kwargs):
+    """W006: rows written for an entry axis that is now off.
+
+    Runs where Django runs database checks (``migrate``, ``check
+    --database <alias>``). An axis that is on costs no query; an absent
+    table (before the first migrate) is not a finding. ``me/invitations``
+    has no row of its own to look for: an email invitation works without it.
+    """
+    from django.db import DatabaseError, router
+
+    from .models import Workspace
+
+    found = []
+    for alias in databases or ():
+        if not router.allow_migrate_model(alias, Workspace):
+            continue
+        try:
+            dormant = _dormant_rows(alias)
+        except DatabaseError:
+            continue
+        for axis, count, what in dormant:
+            found.append(checks.Warning(
+                f"STAPEL_WORKSPACES['{axis}'] is off and database '{alias}' "
+                f"has {count} {what}. The rows are kept, not deleted.",
+                hint=f"Set STAPEL_WORKSPACES['{axis}'] = True to serve them "
+                     "again, or leave it off on purpose.",
+                id="stapel_workspaces.W006",
             ))
     return found

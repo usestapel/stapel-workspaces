@@ -220,10 +220,9 @@ FULL_SURFACE = {
     "WORKSPACES_INTERNAL_API": True,
 }
 
-#: The axes whose PRODUCT default is off but which the suite (written before
-#: they existed) reads as on. Overlaid on the test process's settings object
-#: only (conftest.py), so a test that sets a partial STAPEL_WORKSPACES keeps
-#: them on; the shipped defaults are ``stapel_workspaces.conf.DEFAULTS``.
+#: The axes whose PRODUCT default is off but which the suite reads as on.
+#: Overlaid on the test process's settings object only (conftest.py), so a
+#: test that sets a partial STAPEL_WORKSPACES keeps them on; the shipped defaults are ``stapel_workspaces.conf.DEFAULTS``.
 SUITE_OPEN_DEFAULTS = {
     key: True for key in (
         "WORKSPACES_PHONE_INVITATIONS",

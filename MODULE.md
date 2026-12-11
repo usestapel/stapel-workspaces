@@ -218,11 +218,15 @@ re-exported from `urls.py`; `enabled=True/False` overrides the flags for a
 host assembling its own URLconf) gated through core's
 `stapel_core.django.surface.gated_urls("workspaces.<block>", …)`, recorded in
 the local `GATE_REGISTRY` and core's `SURFACE_REGISTRY` (a block forced on
-against its flags is `stapel_core.surface.W001`). An axis that is off: the
+against its flags is `stapel_core.surface.W001`). `enabled=True` only mounts
+the routes, it does not switch the feature on: the service gates below and
+the `GET v1/capabilities` key still follow the axis, so a forced block
+answers 404 / empty where the axis is off, and core warns `W001`. Turn the
+axis on instead. An axis that is off: the
 routes 404 and are absent from the runtime OpenAPI schema. The bool axes are
 settings only (`no_env`): the host reads its own environment and passes the
-values in `STAPEL_WORKSPACES`. Existing surfaces stay on, new surfaces are
-off by default. The published `docs/schema.json` is emitted with every axis
+values in `STAPEL_WORKSPACES`. The membership-entry axes (phone invitations,
+my invitations, join codes) are off by default, the rest on. The published `docs/schema.json` is emitted with every axis
 on (`_codegen_settings.FULL_SURFACE`).
 
 | Route (under `v1/`) | Block | Axis | Default |
@@ -244,11 +248,20 @@ Behind the routes, the off state holds where a host calls the services:
 `create_invitation` / `invite_members` / `resend_invitation` raise
 `services.PhoneInvitationsDisabled` for a phone anchor and no SMS is
 requested; `workspace_by_join_code` (every consumer of a code reads it) is
-`None`; `me/access` reports `invited` by email only with my invitations on,
+`None`; with phone invitations off the invite request has no `phones`
+field (sent anyway: `{"phones": ["error.400.phone_invitations_disabled"]}`)
+and `emails` is required, answered as an email-only endpoint answers
+(`{"emails": ["This field is required."]}`, `{"emails": ["At least one email
+is required"]}`); a phone invitation is not accepted by id
+(`me/invitations/<id>/accept` 404); `me/access` reports `invited` by email only with my invitations on,
 by phone only with phone invitations on, and `pending` only with join codes
 on (`member`, `suspended`, `revoked` always). `invitations_addressed_to` looks
 at phone anchors only while phone invitations are on. An invitation that is
-already out keeps working through its token link. The builtin roles keep
+already out keeps working through its token link. Rows an off axis leaves
+unused (a stored join code, pending join requests, live phone invitations)
+are kept; `migrate` and `check --database default` report them
+(`stapel_workspaces.W006`), and a join-code knob the host set while join
+codes are off is `W005`. The builtin roles keep
 `members.join_code.manage` and `members.requests.decide` in `GET roles`
 whatever the axis says — harmless, nothing acts on them while the block is
 off.

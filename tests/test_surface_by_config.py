@@ -1,10 +1,8 @@
 """A surface the configuration did not open is not mounted.
 
-``include("stapel_workspaces.urls")`` mounted every route, the 0.41
-membership-entry surface included, whatever the host meant to offer. Now the
-``WORKSPACES_*`` route axes decide what exists: an axis that is off leaves its
-routes unresolvable (404) and its operations out of the OpenAPI schema the
-deployment generates at runtime.
+The ``WORKSPACES_*`` route axes decide what ``include("stapel_workspaces.urls")``
+mounts: an axis that is off leaves its routes unresolvable (404) and its
+operations out of the OpenAPI schema the deployment generates at runtime.
 
 Each test rebuilds the URLconf under a configuration against the shipped
 defaults (``surface_helpers.surface``); the suite's own mount runs with every
@@ -18,8 +16,8 @@ from stapel_workspaces._codegen_settings import FULL_SURFACE
 from .surface_helpers import surface
 
 #: The module-relative routes of 0.38.1, verbatim from
-#: ``git show v0.38.1:urls_v1.py``. A host that never used the 0.41 features
-#: upgrades with no setting change and gets exactly these, plus capabilities.
+#: ``git show v0.38.1:urls_v1.py``: the surface the shipped defaults mount,
+#: plus capabilities.
 SURFACE_0_38_1 = [
     "",
     "roles",
@@ -170,9 +168,18 @@ def test_no_entry_feature_no_access_state():
 def test_phone_invitations_off_drops_the_phones_field_from_the_invite_schema():
     with surface({**FULL_SURFACE, "WORKSPACES_PHONE_INVITATIONS": False}) as s:
         fields = s.request_properties(INVITE)
+        required = s.request_required(INVITE)
     assert "phones" not in fields
     # The host payload is not a phone feature: email invitations carry it too.
     assert {"emails", "payload", "role"} <= fields
+    # Emails are the only anchor left, so the schema requires them.
+    assert "emails" in required
+
+
+def test_phone_invitations_on_requires_neither_list():
+    with surface({**FULL_SURFACE, "WORKSPACES_PHONE_INVITATIONS": True}) as s:
+        required = s.request_required(INVITE)
+    assert not {"emails", "phones"} & required
 
 
 def test_phone_invitations_on_carries_the_phones_field():

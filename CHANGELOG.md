@@ -7,7 +7,8 @@ Needs a minor version. No migration. Floor `stapel-core>=0.101.0`
 
 ### Added — route off-switch axes and `GET v1/capabilities`
 
-Existing surfaces stay on, new surfaces are off by default. Every URL block
+The membership-entry axes (phone invitations, my invitations, join codes)
+are off by default, the rest on. Every URL block
 is mounted through core's `gated_urls`: an axis that is off leaves its routes
 unresolvable (404) and its operations out of the runtime OpenAPI schema. The
 axes are booleans in `STAPEL_WORKSPACES` and are never read from the
@@ -27,14 +28,42 @@ values in.
 
 With the shipped defaults the mounted routes are exactly the 0.38.1 surface
 plus `capabilities`: a host that never used the 0.41 features upgrades with
-no setting change and no new route but that one.
+no setting change and no new route but that one. That claim is about
+routes. With phone invitations off, `POST <ws>/members/invite` also answers
+as 0.38.1 did: `emails` required in the runtime schema,
+`{"emails": ["This field is required."]}` when absent and
+`{"emails": ["At least one email is required"]}` when empty. What 0.39–0.42
+added outside the gated routes arrives whatever the axes say:
+
+- the builtin `admin` role carries `members.join_code.manage` and
+  `members.requests.decide` (`GET roles`, `workspace.member_role_changed`);
+- the invite request accepts `payload`; the admin invitation row carries
+  `anchor`, `phone`, `payload`; the invitation preview carries `anchor`,
+  `phone_masked`, `payload`;
+- `connectors_allowed` on workspace responses, on the internal membership
+  answers and as `settings.security.connectors_allowed`, with the audit
+  action `security_settings_changed`;
+- `remove_member` by someone else writes a `WorkspaceMemberRemoval` trace;
+  migration `0014_membership_entry`; erasure and export cover join requests
+  and removal traces;
+- `last_sent_at` is stamped only when the notifications seam took the
+  request;
+- reads under a delegated token write nothing;
+- the comm Functions `workspaces.check_memberships`,
+  `workspaces.check_capabilities`, `workspaces.user_workspaces`, the `scope`
+  module and `manage.py provision_space`.
 
 After upgrading from 0.41/0.42 a host that uses join codes and join
 requests, the 'my invitations' screen or phone invitations must set
 `WORKSPACES_JOIN_CODES` / `WORKSPACES_MY_INVITATIONS` /
 `WORKSPACES_PHONE_INVITATIONS` to True; a host with join-request hooks
 configured and the axis off fails `manage.py check` with a message naming
-the setting (`stapel_workspaces.E014`).
+the setting (`stapel_workspaces.E014`). Rows written for an axis that is now
+off are kept, not deleted: `migrate` (or `manage.py check --database
+default`) reports them per axis with a count (`stapel_workspaces.W006`: a
+stored join code, pending join requests, live phone invitations), and a
+`JOIN_CODE_LENGTH`, `JOIN_CODE_THROTTLE` or `JOIN_REQUEST_DEFAULT_ROLE` the
+host set while join codes are off is `stapel_workspaces.W005`.
 
 - **`GET v1/capabilities`** — public (`AllowAny`, no authentication),
   every key always present, booleans read from the same flag tuples the
@@ -44,9 +73,11 @@ the setting (`stapel_workspaces.E014`).
   effective `WORKSPACE_CREATE_POLICY` (not an axis; the create view still
   answers 403).
 - **Phone invitations off**: `phones` is absent from the invite serializer
-  (and so from the runtime schema); a request with a non-empty `phones` is
-  refused with the new key `error.400.phone_invitations_disabled` (an
-  empty list is accepted); `create_invitation`, `invite_members` and
+  (and so from the runtime schema) and `emails` is required; a request with
+  a non-empty `phones` is refused on that field,
+  `{"phones": ["error.400.phone_invitations_disabled"]}` (an empty list is
+  accepted); a phone invitation is not accepted by id
+  (`POST me/invitations/<id>/accept` 404, its token link still accepts); `create_invitation`, `invite_members` and
   `resend_invitation` raise `services.PhoneInvitationsDisabled` for a phone
   anchor before writing; no SMS is requested; `W003` runs only while the
   axis is on. `payload` stays ungated: email invitations and the accept hook
@@ -66,7 +97,11 @@ the setting (`stapel_workspaces.E014`).
 - Boot checks: `stapel_workspaces.E013` (phone or my invitations on with
   invitations off), `E014` (a join-request hook configured with join codes
   off), `W004` (`PROVISION_USER_CREDITS > 0` or
-  `PROVISION_EMAIL_INITIAL_PASSWORD` with provisioning off).
+  `PROVISION_EMAIL_INITIAL_PASSWORD` with provisioning off), `W005` (a
+  join-code knob set with join codes off); database check `W006` (dormant
+  entry rows, above). `enabled=True` on a factory only mounts routes: the
+  service gates and the capabilities key still follow the axis (core
+  `W001`).
 - Contract: `docs/schema.json` is emitted with every axis on and gains
   `GET /workspaces/api/v1/capabilities`; `docs/capabilities.json` lists the
   six route axes with the operations they gate.

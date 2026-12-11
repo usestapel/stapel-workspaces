@@ -293,8 +293,9 @@ DEFAULTS = {
     "JOIN_REQUEST_DEFAULT_ROLE": "member",
     # ── Route axes: which surfaces this deployment serves ─────────────
     # A surface whose axis is off is not mounted (404, absent from the
-    # OpenAPI schema) and GET v1/capabilities reports it false. Existing
-    # surfaces stay on, the 0.41 ones are off until the host turns them on.
+    # OpenAPI schema) and GET v1/capabilities reports it false. The
+    # membership-entry axes (phone invitations, my invitations, join codes)
+    # are off until the host turns them on; the rest are on.
     # Booleans: settings only, never read from the environment (no_env).
     # Email invitations: invite, the admin invitation list and its actions,
     # the token-addressed accept / preview / decline / claim.

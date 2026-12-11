@@ -78,7 +78,7 @@ TRIAD = ("schema.json", "flows.json", "errors.json")
 # provisioning saga with its reconciliation. The budget stays enforced,
 # just at 9000 (7000 -> 8000 for the 0.41 membership-entry surface, 8000 ->
 # 8500 for the 0.42 batch membership answers and the connectors switch,
-# 8500 -> 9000 for the 0.43 route axes) — keep it in step with the Makefile.
+# 8500 -> 9000 for the route axes) — keep it in step with the Makefile.
 ARTIFACTS = TRIAD + ("schema.v2.json", "capabilities.json", "llms.txt")
 LLMS_TXT_BUDGET = "9000"
 
@@ -222,7 +222,7 @@ def _capabilities() -> dict:
 
 
 #: The configuration axes of this module: one behavioural (STREET_LANDING_MODE,
-#: mandate-model vardict 2026-08-03) and the six route axes (0.43). Every other
+#: mandate-model vardict 2026-08-03) and the six route axes. Every other
 #: STAPEL_WORKSPACES key is a merge-registry (ROLES, CAPABILITY_LEVELS), a seam
 #: or a tuning knob; WORKSPACE_CREATE_POLICY is a policy the create view
 #: answers, reported by GET v1/capabilities but not an axis.

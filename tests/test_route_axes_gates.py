@@ -5,8 +5,9 @@ tests pin the layers behind it, through the suite's mount (every route on),
 the way a host that force-mounts a block or calls the services directly
 would meet them:
 
-* phone invitations off: the invite request refuses ``phones`` with a key,
-  every service entry point refuses a phone anchor, a resend of a phone
+* phone invitations off: the invite request refuses ``phones`` with a key
+  on that field and answers a request without emails as an email-only
+  endpoint does, a phone invitation is not accepted by id, every service entry point refuses a phone anchor, a resend of a phone
   invitation stored earlier is refused, and no SMS is requested;
 * join codes off: a stored ``Workspace.join_code`` admits nobody;
 * ``me/access`` reports only the features that are on;
@@ -75,9 +76,40 @@ class TestPhoneInvitationsOff:
                 format="json",
             )
         assert resp.status_code == 400, resp.content
-        assert ERR_400_PHONE_INVITATIONS_DISABLED in resp.content.decode()
+        assert resp.json() == {"phones": [ERR_400_PHONE_INVITATIONS_DISABLED]}
         assert WorkspaceInvitation.objects.filter(workspace=ws).count() == 0
         assert texts == []
+
+    @pytest.mark.parametrize("body,answer", [
+        ({}, {"emails": ["This field is required."]}),
+        ({"role": "member"}, {"emails": ["This field is required."]}),
+        ({"emails": []}, {"emails": ["At least one email is required"]}),
+        ({"emails": [], "phones": []}, {"emails": ["At least one email is required"]}),
+    ])
+    def test_a_request_without_emails_gets_the_email_only_answer(self, org, body, answer):
+        ws, owner = org
+        with override_settings(STAPEL_WORKSPACES=PHONE_OFF):
+            resp = _client(owner).post(f"{BASE}/{ws.id}/members/invite", body, format="json")
+        assert resp.status_code == 400
+        assert resp.json() == answer
+
+    @pytest.mark.parametrize("body", [{}, {"emails": []}])
+    def test_on_a_request_without_anchors_names_both(self, org, body):
+        ws, owner = org
+        with override_settings(STAPEL_WORKSPACES={"WORKSPACES_PHONE_INVITATIONS": True}):
+            resp = _client(owner).post(f"{BASE}/{ws.id}/members/invite", body, format="json")
+        assert resp.status_code == 400
+        assert resp.json() == {"non_field_errors": ["At least one email or phone is required"]}
+
+    def test_a_phone_invitation_is_not_accepted_by_id(self, org):
+        ws, owner = org
+        inv = _phone_invite(ws, owner)
+        invitee = _user("invitee", phone=PHONE)
+        with override_settings(STAPEL_WORKSPACES={**PHONE_OFF, "WORKSPACES_MY_INVITATIONS": True}):
+            resp = _client(invitee).post(f"{BASE}/me/invitations/{inv.pk}/accept")
+        assert resp.status_code == 404, resp.content
+        inv.refresh_from_db()
+        assert inv.accepted_at is None
 
     def test_an_email_invitation_still_goes_and_an_empty_phones_list_is_harmless(self, org, texts):
         ws, owner = org
@@ -100,7 +132,7 @@ class TestPhoneInvitationsOff:
                 {"phones": [PHONE], "role": "member"}, format="json",
             )
         assert resp.status_code == 400
-        assert ERR_400_PHONE_INVITATIONS_DISABLED in resp.content.decode()
+        assert resp.json() == {"phones": [ERR_400_PHONE_INVITATIONS_DISABLED]}
 
     def test_every_service_entry_point_refuses_a_phone_anchor(self, org, texts):
         ws, owner = org

@@ -87,12 +87,18 @@ class Surface:
     def in_schema(self, route: str) -> bool:
         return schema_key(route) in self.schema["paths"]
 
-    def request_properties(self, route: str, method: str = "post") -> set[str]:
-        """Property names of the JSON request body of *method* on *route*."""
+    def _request_component(self, route: str, method: str) -> dict:
         op = self.schema["paths"][schema_key(route)][method]
         ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"]
-        component = self.schema["components"]["schemas"][ref.rsplit("/", 1)[1]]
-        return set(component.get("properties", {}))
+        return self.schema["components"]["schemas"][ref.rsplit("/", 1)[1]]
+
+    def request_properties(self, route: str, method: str = "post") -> set[str]:
+        """Property names of the JSON request body of *method* on *route*."""
+        return set(self._request_component(route, method).get("properties", {}))
+
+    def request_required(self, route: str, method: str = "post") -> set[str]:
+        """Required property names of the JSON request body of *method* on *route*."""
+        return set(self._request_component(route, method).get("required", []))
 
 
 #: Generates the schema in a fresh process: drf-spectacular's

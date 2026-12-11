@@ -55,10 +55,10 @@
           "WORKSPACES_JOIN_CODES",
           "WORKSPACES_MY_INVITATIONS"
         ],
-        "behavior": "A field, not a route: off, `phones` leaves the invite schema and is refused (error.400.phone_invitations_disabled); nothing is texted."
+        "behavior": "A field, not a route: off, `phones` leaves the invite schema and is refused on that field (error.400.phone_invitations_disabled) and `emails` is required; nothing is texted."
       },
       "curated": {
-        "summary": "Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations.",
+        "summary": "Invite by phone number too: an SMS, accepted by the account that verified the number. Off by default; needs email invitations. Only me/access stays while another entry axis is on.",
         "business_label": "Invite people by phone number"
       }
     },
@@ -79,7 +79,7 @@
         ]
       },
       "curated": {
-        "summary": "A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default.",
+        "summary": "A signed-in person sees and accepts invitations addressed to their verified email or phone, without the link. Off by default. Only me/access stays while another entry axis is on.",
         "business_label": "Show people the invitations waiting for them"
       }
     },
@@ -109,7 +109,7 @@
         ]
       },
       "curated": {
-        "summary": "People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody.",
+        "summary": "People join with a workspace's code by filing a request an admin decides. Off by default; off, a stored code admits nobody. Only me/access stays while another entry axis is on.",
         "business_label": "Join by code, with admin approval"
       }
     },
