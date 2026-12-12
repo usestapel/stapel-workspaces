@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.43.0] — 2026-12-12
 
-Needs a minor version. No migration. Floor `stapel-core>=0.101.0`
+No migration. Floor `stapel-core>=0.101.0`
 (`stapel_core.django.surface`).
 
 ### Added — route off-switch axes and `GET v1/capabilities`
