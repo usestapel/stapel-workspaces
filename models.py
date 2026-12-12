@@ -437,15 +437,18 @@ class WorkspaceInvitation(models.Model):
     )
     #: The invitation's ANCHOR is exactly one of ``email`` / ``phone``
     #: (0.41; ``workspaces_invitation_one_anchor``). The other is "".
-    email = models.EmailField(blank=True, default="")
+    #: Each column below that a release added after 0.38.1 carries its
+    #: default in the database too (``db_default``, 0015): a process still
+    #: running the previous release INSERTs without naming it.
+    email = models.EmailField(blank=True, default="", db_default="")
     #: E.164 phone (``+79991234567``) for an invitation delivered by SMS and
     #: accepted by an account whose VERIFIED phone is this number.
-    phone = models.CharField(max_length=16, blank=True, default="")
+    phone = models.CharField(max_length=16, blank=True, default="", db_default="")
     #: Opaque host data handed to ``INVITATION_ACCEPT_HOOK`` on acceptance,
     #: inside the transaction that creates the membership. This module never
     #: reads it. Shown to the admins of the workspace and to the token holder
     #: (preview), so it must not carry secrets.
-    payload = models.JSONField(default=dict, blank=True)
+    payload = models.JSONField(default=dict, db_default={}, blank=True)
     role = models.CharField(max_length=32, choices=Role.choices, default=Role.MEMBER)
     invited_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True

@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+Patch. One migration (`0015_invitation_db_defaults`), no consumer edit.
+
+### Fixed — the previous release could not create invitations after `migrate`
+
+`0014_membership_entry` (0.41) added `workspaces_invitation.phone` and
+`.payload` as NOT NULL columns with a Python `default` only, and gave
+`email` a Python default the same way. A process still running 0.38.1–0.40
+during a rolling upgrade INSERTs an invitation without naming those columns,
+and on PostgreSQL the row failed with `NotNullViolation`; reads and updates
+were unaffected.
+
+`0015` sets a database default on all three (`''`, `'{}'::jsonb`, `''`),
+matching the Python defaults, which stay. On PostgreSQL it is three
+`ALTER COLUMN ... SET DEFAULT` statements: catalog only, no table rewrite.
+A host that applies 0014 and 0015 in one `migrate` ends with a schema the
+previous release can write to. `tests/test_n1_insert_safety.py` inserts
+invitations by raw SQL without the new columns on SQLite and PostgreSQL, and
+fails when a migration after 0.38.1 adds a NOT NULL column with a Python
+default and no `db_default`.
+
 ## [0.43.0] — 2026-12-12
 
 No migration. Floor `stapel-core>=0.101.0`

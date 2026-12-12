@@ -104,6 +104,14 @@ To attach extra per-workspace data without a fork:
 New columns, indexes, or constraints on these tables = upstream contribution
 (migrations live in this repo).
 
+**Upgrade order.** Run `migrate` before rolling the processes: the schema of a
+release accepts writes from the release before it. A NOT NULL column added to
+an existing table therefore carries `db_default` as well as `default`, since
+the previous release's INSERT does not name it
+(`tests/test_n1_insert_safety.py` fails otherwise). 0.41.0–0.43.0 shipped
+`workspaces_invitation.phone`/`payload` without it; `0015` adds the database
+defaults, so hosts on those releases apply it before rolling.
+
 ### Roles / permissions customization
 
 Since 0.6 the role set is a **settings-registry** (org-program spec §A1):
