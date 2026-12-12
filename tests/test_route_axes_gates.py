@@ -351,3 +351,48 @@ def test_the_sms_routing_warning_runs_only_with_phone_invitations_on(monkeypatch
         assert _ids(checks.check_phone_invitation_routed(None)) == ["stapel_workspaces.W003"]
     with override_settings(STAPEL_WORKSPACES={"WORKSPACES_PHONE_INVITATIONS": False}):
         assert checks.check_phone_invitation_routed(None) == []
+
+
+@pytest.mark.django_db
+def test_a_forced_my_invitations_block_works_by_its_own_rules(org):
+    """``get_my_invitations_urls(enabled=True)`` with the axis off: the block
+    has no service-level gate, so it lists and accepts; capabilities still
+    says off and core reports the forced block (W001)."""
+    import types
+
+    from django.urls import include, path, resolve
+    from rest_framework.test import APIRequestFactory, force_authenticate
+    from stapel_core.django import surface as core_surface
+
+    from stapel_workspaces import urls_v1
+
+    from .surface_helpers import shipped_defaults
+
+    ws, owner = org
+    invitee = _user("invitee")
+    invitee.is_email_verified = True
+    invitee.save(update_fields=["is_email_verified"])
+    inv = services.create_invitation(
+        workspace=ws, email=invitee.email, role=Role.MEMBER, invited_by=owner
+    )
+    with shipped_defaults(), override_settings(STAPEL_WORKSPACES={}):
+        module = types.ModuleType("_forced_my_invitations")
+        module.urlpatterns = [path("ws/v1/", include(
+            urls_v1.get_capabilities_urls() + urls_v1.get_my_invitations_urls(enabled=True)
+        ))]
+        found = [f.id for f in core_surface.check_surface()]
+
+        def call(method, url):
+            match = resolve(url, urlconf=module)
+            request = getattr(APIRequestFactory(), method)(url, format="json")
+            force_authenticate(request, user=invitee)
+            return match.func(request, **match.kwargs)
+
+        listed = call("get", "/ws/v1/me/invitations")
+        accepted = call("post", f"/ws/v1/me/invitations/{inv.pk}/accept")
+        caps = call("get", "/ws/v1/capabilities")
+    assert core_surface.W001_BLOCK_MOUNTED_OFF in found
+    assert listed.status_code == 200, listed.data
+    assert str(inv.pk) in str(listed.data)
+    assert accepted.status_code == 200, accepted.data
+    assert caps.data["invitations"]["mine"] is False

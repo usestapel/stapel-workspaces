@@ -141,3 +141,12 @@ def test_a_join_code_knob_set_by_the_host_warns_only_with_join_codes_off(key, va
 def test_the_shipped_join_code_defaults_do_not_warn():
     with shipped_defaults(), override_settings(STAPEL_WORKSPACES={}):
         assert not [f for f in checks.check_route_axes(None) if f.id == "stapel_workspaces.W005"]
+
+
+@pytest.mark.parametrize("key", ["JOIN_CODE_LENGTH", "JOIN_CODE_THROTTLE", "JOIN_REQUEST_DEFAULT_ROLE"])
+@pytest.mark.parametrize("raw,warns", [("", False), ("   ", False), ("x", True)])
+def test_an_environment_variable_counts_as_set_only_when_not_empty(monkeypatch, key, raw, warns):
+    monkeypatch.setenv(key, raw)
+    with shipped_defaults(), override_settings(STAPEL_WORKSPACES={}):
+        found = [f for f in checks.check_route_axes(None) if f.id == "stapel_workspaces.W005"]
+    assert bool(found) is warns

@@ -190,6 +190,7 @@ class MemberInviteRequestSerializer(StapelDataclassSerializer):
         if not phone_invitations_on():
             fields.pop("phones", None)
             fields["emails"].required = True
+            fields["emails"].help_text = "One or more emails to invite"
         return fields
 
     def to_internal_value(self, data):

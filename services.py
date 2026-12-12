@@ -3909,8 +3909,8 @@ def surface_capabilities():
     (``urls_v1.*_FLAGS``). The URLconf fixes the routes when it is imported;
     this answer is computed from the settings on every request. They agree
     while the settings do not change after import and the host mounts the
-    shipped factories without ``enabled=True``; a forced block is served
-    while this answer, the service gates and core's ``W001`` say off.
+    shipped factories without ``enabled=True``; a block forced on is served
+    while this answer (and core's ``W001``) says off.
     """
     from stapel_core.django.surface import flags_on
 

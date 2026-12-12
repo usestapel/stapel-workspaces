@@ -99,9 +99,10 @@ host set while join codes are off is `stapel_workspaces.W005`.
   off), `W004` (`PROVISION_USER_CREDITS > 0` or
   `PROVISION_EMAIL_INITIAL_PASSWORD` with provisioning off), `W005` (a
   join-code knob set with join codes off); database check `W006` (dormant
-  entry rows, above). `enabled=True` on a factory only mounts routes: the
-  service gates and the capabilities key still follow the axis (core
-  `W001`).
+  entry rows, above). A block forced on with `enabled=True` while its axis
+  is off works by its own rules (core `W001`); service-level gates exist
+  only for phone invitations, join codes and `me/access`; the capabilities
+  key still follows the axis.
 - Contract: `docs/schema.json` is emitted with every axis on and gains
   `GET /workspaces/api/v1/capabilities`; `docs/capabilities.json` lists the
   six route axes with the operations they gate.

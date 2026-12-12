@@ -218,11 +218,12 @@ re-exported from `urls.py`; `enabled=True/False` overrides the flags for a
 host assembling its own URLconf) gated through core's
 `stapel_core.django.surface.gated_urls("workspaces.<block>", …)`, recorded in
 the local `GATE_REGISTRY` and core's `SURFACE_REGISTRY` (a block forced on
-against its flags is `stapel_core.surface.W001`). `enabled=True` only mounts
-the routes, it does not switch the feature on: the service gates below and
-the `GET v1/capabilities` key still follow the axis, so a forced block
-answers 404 / empty where the axis is off, and core warns `W001`. Turn the
-axis on instead. An axis that is off: the
+against its flags is `stapel_core.surface.W001`). A block forced
+on with `enabled=True` while its axis is off works by its own rules (core
+warns `W001`): service-level gates exist only for phone invitations, join
+codes and `me/access` (below), so a forced join-code block finds no code
+while a forced `me/invitations` block lists and accepts. The
+`GET v1/capabilities` key still follows the axis. Turn the axis on instead. An axis that is off: the
 routes 404 and are absent from the runtime OpenAPI schema. The bool axes are
 settings only (`no_env`): the host reads its own environment and passes the
 values in `STAPEL_WORKSPACES`. The membership-entry axes (phone invitations,

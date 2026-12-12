@@ -169,6 +169,9 @@ def test_phone_invitations_off_drops_the_phones_field_from_the_invite_schema():
     with surface({**FULL_SURFACE, "WORKSPACES_PHONE_INVITATIONS": False}) as s:
         fields = s.request_properties(INVITE)
         required = s.request_required(INVITE)
+        emails = s.schema["components"]["schemas"]["MemberInviteRequest"]["properties"]["emails"]
+    assert emails["description"] == "One or more emails to invite"
+    assert emails["example"] == ["alice@example.com"]
     assert "phones" not in fields
     # The host payload is not a phone feature: email invitations carry it too.
     assert {"emails", "payload", "role"} <= fields

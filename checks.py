@@ -409,7 +409,8 @@ _JOIN_CODE_KNOBS = ("JOIN_CODE_LENGTH", "JOIN_CODE_THROTTLE", "JOIN_REQUEST_DEFA
 
 
 def _set_by_host(key: str) -> bool:
-    """*key* comes from the host (namespace dict, flat setting or env), not the default."""
+    """*key* comes from the host (namespace dict, flat setting or a non-empty
+    env var), not the default. An empty env var is unused, as core skips it."""
     import os
 
     from django.conf import settings
@@ -421,7 +422,7 @@ def _set_by_host(key: str) -> bool:
     if hasattr(settings, key):
         return True
     return workspaces_settings._env_allowed(key) and any(
-        name in os.environ for name in workspaces_settings.env_var_names(key)
+        os.environ.get(name, "").strip() for name in workspaces_settings.env_var_names(key)
     )
 
 
