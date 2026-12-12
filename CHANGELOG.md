@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.43.1] — 2026-12-12
 
-Patch. One migration (`0015_invitation_db_defaults`), no consumer edit.
+One migration (`0015_invitation_db_defaults`), no consumer edit.
 
 ### Fixed — the previous release could not create invitations after `migrate`
 
@@ -686,7 +686,7 @@ deactivation gates were already there and stay.
 
 Floors `stapel-core>=0.67.0`.
 
-## [Unreleased]
+## [0.43.1] — 2026-12-12
 
 ## [0.30.6] — 2026-09-12
 
