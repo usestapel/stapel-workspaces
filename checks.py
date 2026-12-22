@@ -273,7 +273,7 @@ def check_workspace_create_policy(app_configs, **kwargs):
             hint="Set DEFAULT_WORKSPACE_ID to the instance's own workspace, or "
                  "state the intent directly with "
                  "WORKSPACE_CREATE_POLICY='closed' (provisioning by "
-                 "`manage.py provision_space` only) or 'open'.",
+                 "`manage.py workspaces_provision_space` only) or 'open'.",
             id="stapel_workspaces.W002",
         )]
     return []

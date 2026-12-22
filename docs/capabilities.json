@@ -557,7 +557,7 @@
       "name": "provision_space",
       "kind": "factory",
       "path": "stapel_workspaces.services.provision_space",
-      "intent": "Idempotent create of a workspace under a given id and owner — the operator's way to found the instance's DEFAULT_WORKSPACE_ID, which the instance_owner creation policy cannot do through the API (manage.py provision_space)."
+      "intent": "Idempotent create of a workspace under a given id and owner — the operator's way to found the instance's DEFAULT_WORKSPACE_ID, which the instance_owner creation policy cannot do through the API (manage.py workspaces_provision_space)."
     },
     {
       "name": "reconcile_provision_operations",

@@ -1,57 +1,68 @@
-"""Found a workspace from the command line: ``manage.py provision_space``.
+"""Deprecated alias of ``workspaces_provision_space``; hands over to any other app.
 
-The instance's default workspace (``STAPEL_WORKSPACES["DEFAULT_WORKSPACE_ID"]``)
-defines who owns the instance, so under the ``instance_owner`` creation policy
-the first one cannot come through the API. This creates it, owned by an
-existing account. Idempotent: an existing workspace is left as it is, so the
-command doubles as a bootstrap seed.
+Django keys management commands by name and runs the app listed first in
+``INSTALLED_APPS``, so a library command under a generic name switches off a
+host's command of that name. This module never does: when any other installed
+app ships ``provision_space``, ``Command`` IS that app's class, so its parser,
+help and ``handle`` are what runs, whatever the app order. Only when no other
+app has one does it run the library command, with a deprecation warning.
 
-    python manage.py provision_space --owner admin
-    python manage.py provision_space --owner ops@example.com --name "Acme" --id <uuid>
-
-``--id`` defaults to ``DEFAULT_WORKSPACE_ID``. Without ``--owner`` (a bootstrap
-with no admin in its env) the command does nothing and says so.
+To be removed no earlier than two minor releases after the rename.
 """
-import uuid
+import os
+import sys
+import warnings
+from importlib import import_module
 
-from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand, CommandError
-from django.db.models import Q
+from django.apps import apps
+from django.core.management import find_commands
 
-from stapel_workspaces.conf import workspaces_settings
-from stapel_workspaces.services import provision_space
+from .workspaces_provision_space import Command as _CanonicalCommand
+
+#: Read by ``stapel-command-lint``: not a collision with another app's command.
+__stapel_defers_to_host__ = "workspaces_provision_space"
+
+_NAME = "provision_space"
+_DEPRECATION = (
+    "stapel-workspaces: 'manage.py provision_space' is deprecated and will be "
+    "removed; use 'manage.py workspaces_provision_space'."
+)
 
 
-class Command(BaseCommand):
-    help = "Create a workspace (default: the instance's DEFAULT_WORKSPACE_ID) owned by an existing account"
-
-    def add_arguments(self, parser):
-        parser.add_argument("--owner", default="", help="Username or email of the owning account")
-        parser.add_argument("--name", default="Workspace", help="Name of a newly created workspace")
-        parser.add_argument("--id", dest="workspace_id", default="",
-                            help="Workspace id (default: STAPEL_WORKSPACES['DEFAULT_WORKSPACE_ID'])")
+class Command(_CanonicalCommand):
+    help = f"{_CanonicalCommand.help} (deprecated alias of workspaces_provision_space)"
 
     def handle(self, *args, **options):
-        owner_ref = (options["owner"] or "").strip()
-        if not owner_ref:
-            self.stdout.write("provision_space: no --owner given, nothing to do")
-            return
-        raw_id = (options["workspace_id"] or str(workspaces_settings.DEFAULT_WORKSPACE_ID or "")).strip()
-        if not raw_id:
-            raise CommandError(
-                "provision_space: no workspace id — pass --id or set "
-                "STAPEL_WORKSPACES['DEFAULT_WORKSPACE_ID']"
-            )
-        try:
-            workspace_id = uuid.UUID(raw_id)
-        except ValueError as exc:
-            raise CommandError(f"provision_space: {raw_id!r} is not a UUID") from exc
-        user_model = get_user_model()
-        owner = user_model.objects.filter(
-            Q(**{user_model.USERNAME_FIELD: owner_ref}) | Q(email__iexact=owner_ref)
-        ).first()
-        if owner is None:
-            raise CommandError(f"provision_space: no account {owner_ref!r}")
-        workspace, created = provision_space(owner=owner, name=options["name"], workspace_id=workspace_id)
-        verb = "created" if created else "exists"
-        self.stdout.write(f"provision_space: {workspace.id} {verb} ({workspace.name!r}, owner {workspace.owner_id})")
+        # A host command built on this class is not a use of the alias.
+        if type(self) is _AliasCommand:
+            warnings.warn(_DEPRECATION, DeprecationWarning, stacklevel=2)
+            self.stderr.write(self.style.WARNING(_DEPRECATION))
+        return super().handle(*args, **options)
+
+
+_AliasCommand = Command
+
+
+def _other_apps_command():
+    """(app name, Command class) of the first other app shipping this name."""
+    own = __name__.rsplit(".management.", 1)[0]
+    for app_config in apps.get_app_configs():
+        if app_config.name == own:
+            continue
+        if _NAME not in find_commands(os.path.join(app_config.path, "management")):
+            continue
+        module = import_module(f"{app_config.name}.management.commands.{_NAME}")
+        # No Command yet means that module is the one importing this one (a
+        # host command built on the alias): Django is loading it, not us.
+        command = getattr(module, "Command", None)
+        return None if command is None else (app_config.name, command)
+    return None
+
+
+_other = _other_apps_command()
+if _other is not None:
+    sys.stderr.write(
+        f"provision_space: running the command of app '{_other[0]}'; "
+        "stapel-workspaces' own command is 'workspaces_provision_space'.\n"
+    )
+    Command = _other[1]

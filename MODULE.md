@@ -639,6 +639,16 @@ only working revoke path. `@access.secret` keeps that path open to superusers wh
 masking the token from any lower-privileged staff view. Attribute-only change: no
 migrations (`makemigrations workspaces --check --dry-run` reports no changes).
 
+## Management commands
+
+`workspaces_provision_space --owner <username|email> [--name] [--id]` founds a
+workspace owned by an existing account (default id:
+`DEFAULT_WORKSPACE_ID`); idempotent. `provision_space` is its deprecated alias:
+it warns, and hands over to any other installed app that ships a command of that
+name, whatever the app order. A host replacing the library behaviour subclasses
+`workspaces_provision_space`'s `Command`. New commands here carry the
+`workspaces_` prefix: Django has one namespace for command names.
+
 ## Anti-patterns
 
 - **Don't import `stapel_workspaces` from another Stapel module** (and don't import
