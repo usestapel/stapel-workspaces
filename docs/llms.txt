@@ -160,7 +160,7 @@ This is the answer to "does Stapel already have something for X?". `instead of` 
 - provision_member — stapel_workspaces.services.provision_member
   Create an org-provisioned member end to end (debit, auth.provision_user, membership, credentials).
 - provision_space — stapel_workspaces.services.provision_space
-  Idempotent create of a workspace under a given id and owner — the operator's way to found the instance's DEFAULT_WORKSPACE_ID, which the instance_owner creation policy cannot do through the API (manage.py provision_space).
+  Idempotent create of a workspace under a given id and owner — the operator's way to found the instance's DEFAULT_WORKSPACE_ID, which the instance_owner creation policy cannot do through the API (manage.py workspaces_provision_space).
 - reconcile_provision_operations — stapel_workspaces.services.reconcile_provision_operations
   Retry the refunds a failed provisioning could not make — the queue manage.py reconcile_provisioning drains, so an orphan charge is a number somebody can act on.
 - record_audit — stapel_workspaces.audit.record_audit

@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+Minor release. No migration, no consumer edit required.
+
+### Renamed — `manage.py provision_space` is now `workspaces_provision_space`
+
+Django runs the command of the app listed first in `INSTALLED_APPS`, so since
+0.39.0 a host that listed `stapel_workspaces` before an app of its own with a
+`provision_space` command ran the library's command instead of its own, with no
+sign. The library command now carries the module prefix.
+
+`provision_space` stays as a **deprecated alias**, to be removed no earlier than
+two minor releases from this one:
+
+- another installed app ships `provision_space`: that app's command runs, with
+  its own arguments and help, whatever the app order. One line on stderr says
+  so. `manage.py help` may still list the name under this library.
+- no other app ships it: the library command runs, emits a
+  `DeprecationWarning` and says on stderr to use `workspaces_provision_space`.
+
+Change scripts to `manage.py workspaces_provision_space`. Its output lines are
+prefixed with the new name.
+
 ## [0.43.1] — 2026-12-12
 
 One migration (`0015_invitation_db_defaults`), no consumer edit.

@@ -1,4 +1,4 @@
-"""``manage.py provision_space`` founds the instance's default workspace.
+"""``manage.py workspaces_provision_space`` founds the instance's default workspace.
 
 Under the ``instance_owner`` creation policy the instance owner IS the owner
 of ``DEFAULT_WORKSPACE_ID``, so the first workspace cannot come through the
@@ -23,7 +23,7 @@ LIST_URL = "/workspaces/api/workspaces/v1/"
 
 def _run(*args):
     out = io.StringIO()
-    call_command("provision_space", *args, stdout=out)
+    call_command("workspaces_provision_space", *args, stdout=out)
     return out.getvalue()
 
 

@@ -224,7 +224,7 @@ DEFAULTS = {
     #   the org they were invited into. Everyone else still SWITCHES between
     #   the spaces they are in — this restricts creation, not choice;
     # * "closed" — nobody, through the API. Spaces are provisioned by an
-    #   operator (`manage.py provision_space`) and by nothing else.
+    #   operator (`manage.py workspaces_provision_space`) and by nothing else.
     #
     # Derived rather than defaulted to a literal because the two axes answer
     # the same product question, and a deployment that switched to a closed
