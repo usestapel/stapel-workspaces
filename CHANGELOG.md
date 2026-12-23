@@ -11,17 +11,30 @@ Django runs the command of the app listed first in `INSTALLED_APPS`, so since
 `provision_space` command ran the library's command instead of its own, with no
 sign. The library command now carries the module prefix.
 
-`provision_space` stays as a **deprecated alias**, to be removed no earlier than
-two minor releases from this one:
+`provision_space` stays as a **deprecated alias** for two minor cycles (the
+release carrying this entry and the next one), and is removed no earlier than
+the minor after those:
 
 - another installed app ships `provision_space`: that app's command runs, with
   its own arguments and help, whatever the app order. One line on stderr says
-  so. `manage.py help` may still list the name under this library.
+  so on the command's stderr. `manage.py help` may still list the name under
+  this library. If that app's module defines no `Command`, the call raises
+  `ImproperlyConfigured`.
 - no other app ships it: the library command runs, emits a
   `DeprecationWarning` and says on stderr to use `workspaces_provision_space`.
 
 Change scripts to `manage.py workspaces_provision_space`. Its output lines are
 prefixed with the new name.
+
+For code and test setups:
+
+- under `python -W error` or `filterwarnings = error` the old name fails when no
+  other app ships it, as a deprecation should;
+- `Command` imported from `...commands.provision_space` is a subclass of the
+  host's class when another app ships the name;
+- the module's former globals (`provision_space`, `workspaces_settings`,
+  `get_user_model`) are gone: patch them in
+  `...commands.workspaces_provision_space`.
 
 ## [0.43.1] — 2026-12-12
 
