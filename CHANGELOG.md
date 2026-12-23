@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.44.0] — 2026-12-23
 
-Minor release. No migration, no consumer edit required.
+No migration, no consumer edit required.
 
 ### Renamed — `manage.py provision_space` is now `workspaces_provision_space`
 
@@ -16,8 +16,8 @@ release carrying this entry and the next one), and is removed no earlier than
 the minor after those:
 
 - another installed app ships `provision_space`: that app's command runs, with
-  its own arguments and help, whatever the app order. One line on stderr says
-  so on the command's stderr. `manage.py help` may still list the name under
+  its own arguments and help, whatever the app order. One line on the command's
+  stderr says so. `manage.py help` may still list the name under
   this library. If that app's module defines no `Command`, the call raises
   `ImproperlyConfigured`.
 - no other app ships it: the library command runs, emits a
