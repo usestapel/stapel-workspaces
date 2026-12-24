@@ -2,6 +2,8 @@
 
 import re
 
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from stapel_core.django.api.errors import StapelValidationError
 from stapel_core.django.api.serializers import StapelDataclassSerializer
@@ -88,11 +90,24 @@ _LOCAL_USERNAME_RE = re.compile(r"^[\w.@+-]+\Z")
 
 
 class WorkspaceResponseSerializer(StapelDataclassSerializer):
+    #: Byte counts outgrow 32 bits, so the schema has to say ``int64``.
+    int64_fields = ("storage_used_bytes", "storage_limit_bytes")
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # Annotated in place: declaring the fields would reorder the component.
+        for name in self.int64_fields:
+            extend_schema_field(OpenApiTypes.INT64)(fields[name])
+        return fields
+
     class Meta:
         dataclass = WorkspaceResponse
 
 
 class WorkspaceListResponseSerializer(StapelDataclassSerializer):
+    # Declared so the nested rows use the field types of the single response.
+    workspaces = WorkspaceResponseSerializer(many=True, required=False)
+
     class Meta:
         dataclass = WorkspaceListResponse
 

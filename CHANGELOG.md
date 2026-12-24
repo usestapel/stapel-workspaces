@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+Patch. No migration.
+
+### Fixed — byte-size fields are declared `int64` in the schema
+
+`storage_used_bytes` and `storage_limit_bytes` of a workspace were declared as
+plain `integer`, although both are 64-bit and the default limit (5 GiB) does not
+fit in 32 bits. A generated client with a 32-bit integer failed to decode the
+response, the whole workspace list included. `docs/schema.json` and
+`docs/schema.v2.json` now say `format: int64`.
+
+### Upgrade
+
+Regenerate generated clients. Behaviour and wire values do not change.
+
 ## [0.44.0] — 2026-12-23
 
 No migration, no consumer edit required.

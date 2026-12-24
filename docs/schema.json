@@ -4147,11 +4147,13 @@
           },
           "storage_used_bytes": {
             "type": "integer",
+            "format": "int64",
             "description": "Bytes currently stored",
             "example": 1048576
           },
           "storage_limit_bytes": {
             "type": "integer",
+            "format": "int64",
             "description": "Plan-determined cap",
             "example": 10737418240
           },
