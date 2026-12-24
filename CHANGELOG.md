@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.44.1] — 2026-12-24
 
 Patch. No migration.
 
@@ -15,6 +15,11 @@ response, the whole workspace list included. `docs/schema.json` and
 ### Upgrade
 
 Regenerate generated clients. Behaviour and wire values do not change.
+
+### Known limits
+
+`verification.expires_at` in the v2 403 fragment is still declared without
+`format: int64`. The declaration comes from `stapel-core`.
 
 ## [0.44.0] — 2026-12-23
 
@@ -1939,7 +1944,7 @@ best-effort HTTP-батч (`_fetch_profile_display_names`, тот же, что �
   значение падает в сторону `"none"` (fail-closed).
 
 **Дефолт `"personal"` — обязательное требование, не гипотеза**: на этой же
-версии стоит второй продукт (айронмемо), которому мандатная модель НЕ
+версии стоит второй продукт, которому мандатная модель НЕ
 нужна — «персональные воркспейсы + автосоздание» остаётся его дефолтным
 поведением. Бамп до этой версии не требует от него ни новой настройки, ни
 миграции, ни правки подписчика: `STAPEL_WORKSPACES` он не трогает вовсе, и

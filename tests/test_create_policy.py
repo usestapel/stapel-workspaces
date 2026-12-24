@@ -46,9 +46,8 @@ class TestDerivedPolicy:
             assert workspace_create_policy() == "open"
 
     def test_a_closed_landing_instance_restricts_to_the_instance_owner(self):
-        """The owner's rule, stated as code: "если у миттудей стоит режим
-        приватного облака — тогда создавать новые воркспейсы может только
-        овнер облака"."""
+        """The owner's rule, stated as code: on a private-cloud instance only
+        the cloud owner may create new workspaces."""
         with override_settings(STAPEL_WORKSPACES=_settings(STREET_LANDING_MODE="none")):
             assert workspace_create_policy() == "instance_owner"
 
