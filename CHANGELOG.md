@@ -1,21 +1,26 @@
 # Changelog
 
-## [Unreleased] — 0.44.2
+## [0.44.2] — 2026-12-26
 
 ### Upgrade
 
 A deployment that declares a role ranked at or above `owner` now gets Warning
-`stapel_workspaces.W007` at start and in `manage.py check`. Lower the role's
-rank below the owner's. A pipeline running `check --fail-level WARNING` fails
-until then, or until the id is listed in `SILENCED_SYSTEM_CHECKS`; where
-stapel-core lists silenced ids (`stapel_core.check_guard.W001`), that pipeline
-needs the guard's id listed there too. Hosts with the builtin roles only:
-nothing to do.
+`stapel_workspaces.W007` from Django's system checks: `manage.py check`, and
+the commands that run checks first, such as `runserver` and `migrate`. A
+WSGI/ASGI worker start does not run it. Lower the role's rank below the
+owner's. A pipeline running `check --fail-level WARNING` fails until then, or
+until the id is listed in `SILENCED_SYSTEM_CHECKS`; where stapel-core lists
+silenced ids (`stapel_core.check_guard.W001`), that pipeline needs the guard's
+id listed there too. Hosts with the builtin roles only: nothing to do.
 
 ### Added — a system check for role ranks
 
 A product role may not rank at or above the owner role; `W007` reports each
 such role. No behaviour change, no migration.
+
+### Changed — contract files
+
+Regenerated for the error keys of the current stapel-core.
 
 ## [0.44.1] — 2026-12-24
 
