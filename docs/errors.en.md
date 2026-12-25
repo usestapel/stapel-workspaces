@@ -1,6 +1,6 @@
 # Errors — English
 
-`84` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
+`86` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.en.json`.
 
 | Code | Status | Params | Remediation | Text |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@
 | `error.400.display_name_forbidden_chars` | 400 | — | `fix_input` | Display name contains forbidden characters |
 | `error.400.display_name_invisible_chars` | 400 | — | `fix_input` | Display name contains invisible characters |
 | `error.400.display_name_too_short` | 400 | — | `fix_input` | Display name must be at least 2 characters |
+| `error.400.expected_account_invalid` | 400 | — | `bug` | The expected account is not a valid account id |
 | `error.400.expected_list` | 400 | — | `fix_input` | Expected a list of items |
 | `error.400.field.blank` | 400 | `field` | `fix_input` | {field} may not be blank |
 | `error.400.field.does_not_exist` | 400 | `field` | `fix_input` | {field} does not exist |
@@ -65,6 +66,7 @@
 | `error.405.method_not_allowed` | 405 | — | `retry` | Method not allowed |
 | `error.406.not_acceptable` | 406 | — | `retry` | Not acceptable |
 | `error.408.request_timeout` | 408 | — | `retry` | Request timeout |
+| `error.409.account_mismatch` | 409 | — | `reauthenticate` | This request was made for an account that is not signed in here |
 | `error.409.conflict` | 409 | — | `fix_input` | Resource already exists |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | An account with this email already exists — log in instead |
 | `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | This invitation was sent to a phone number — sign in with that number to accept it |

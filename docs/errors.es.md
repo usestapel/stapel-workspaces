@@ -1,6 +1,6 @@
 # Errors — Español
 
-`84` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
+`86` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.es.json`.
 
 | Código | Estado | Parámetros | Acción | Texto |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@
 | `error.400.display_name_forbidden_chars` | 400 | — | `fix_input` | El nombre para mostrar contiene caracteres no permitidos |
 | `error.400.display_name_invisible_chars` | 400 | — | `fix_input` | El nombre para mostrar contiene caracteres invisibles |
 | `error.400.display_name_too_short` | 400 | — | `fix_input` | El nombre para mostrar debe tener al menos 2 caracteres |
+| `error.400.expected_account_invalid` | 400 | — | `bug` | La cuenta esperada no es un identificador de cuenta válido |
 | `error.400.expected_list` | 400 | — | `fix_input` | Se esperaba una lista de elementos |
 | `error.400.field.blank` | 400 | `field` | `fix_input` | {field} no puede estar vacío |
 | `error.400.field.does_not_exist` | 400 | `field` | `fix_input` | {field} no existe |
@@ -65,6 +66,7 @@
 | `error.405.method_not_allowed` | 405 | — | `retry` | Método no permitido |
 | `error.406.not_acceptable` | 406 | — | `retry` | No aceptable |
 | `error.408.request_timeout` | 408 | — | `retry` | Tiempo de espera de la solicitud agotado |
+| `error.409.account_mismatch` | 409 | — | `reauthenticate` | Esta solicitud se hizo para una cuenta que no tiene la sesión iniciada aquí |
 | `error.409.conflict` | 409 | — | `fix_input` | El recurso ya existe |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | Ya existe una cuenta con este correo electrónico: inicia sesión en su lugar |
 | `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | Esta invitación se envió a un número de teléfono: inicia sesión con ese número para aceptarla |

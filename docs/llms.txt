@@ -2,7 +2,7 @@
 
 Team workspaces and tenancy: personal and work workspaces with a role/capability mandate model (builtin owner/admin/member/viewer plus product roles declared in settings, namespaced capability strings with wildcard grants), email invitations with single-use tokens (public preview / decline / claim flow: an unregistered invitee gets a verified account via auth's login-grant seam), last-owner protection, per-workspace settings and storage quotas, member lifecycle events for business services (kick, role change), a billing entitlement seam that fails closed (an unreachable billing answers 503, not an unlimited plan, unless the deployment declares ALLOW_UNBILLED), plus internal service-to-service membership and capability checks — the foundational scope other modules attach their workspace_id to.
 
-Contract: axes 7 · surface 86 · extension points 6 · operations 42 · error codes 84.
+Contract: axes 7 · surface 86 · extension points 6 · operations 42 · error codes 86.
 Generated from docs/capabilities.json by `stapel-llms-txt` — do not edit; drift-gated by `make contract-check`.
 
 ## Configuration axes — what a product switches on
@@ -276,7 +276,7 @@ Paths are relative to `/workspaces/api/v1/`.
 - GET /{workspace_id} — workspaces_api_v1_retrieve_2
 - GET /roles — workspaces_api_v1_roles_retrieve
 
-## Error codes (84) — the StapelError envelope
+## Error codes (86) — the StapelError envelope
 Render `t(code, params)`; branch UX on the remediation. Localized text lives in docs/errors.<lang>.md, not here.
 - error.400.already_workspace_member [400] fix_input
 - error.400.bad_request [400] fix_input
@@ -286,6 +286,7 @@ Render `t(code, params)`; branch UX on the remediation. Localized text lives in 
 - error.400.display_name_forbidden_chars [400] fix_input
 - error.400.display_name_invisible_chars [400] fix_input
 - error.400.display_name_too_short [400] fix_input
+- error.400.expected_account_invalid [400] bug
 - error.400.expected_list [400] fix_input
 - error.400.field.blank [400] fix_input {field}
 - error.400.field.does_not_exist [400] fix_input {field}
@@ -339,6 +340,7 @@ Render `t(code, params)`; branch UX on the remediation. Localized text lives in 
 - error.405.method_not_allowed [405] retry
 - error.406.not_acceptable [406] retry
 - error.408.request_timeout [408] retry
+- error.409.account_mismatch [409] reauthenticate
 - error.409.conflict [409] fix_input
 - error.409.email_already_registered [409] reauthenticate
 - error.409.invitation_requires_phone_sign_in [409] reauthenticate

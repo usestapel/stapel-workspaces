@@ -1,6 +1,6 @@
 # Errors — Русский
 
-`84` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
+`86` error keys. Canonical texts live in the code (`register_service_errors`); localized texts in `translations/errors.ru.json`.
 
 | Код | Статус | Параметры | Действие | Текст |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@
 | `error.400.display_name_forbidden_chars` | 400 | — | `fix_input` | Отображаемое имя содержит запрещённые символы |
 | `error.400.display_name_invisible_chars` | 400 | — | `fix_input` | Отображаемое имя содержит невидимые символы |
 | `error.400.display_name_too_short` | 400 | — | `fix_input` | Отображаемое имя должно содержать не менее 2 символов |
+| `error.400.expected_account_invalid` | 400 | — | `bug` | Ожидаемый аккаунт указан в недопустимом формате |
 | `error.400.expected_list` | 400 | — | `fix_input` | Ожидался список элементов |
 | `error.400.field.blank` | 400 | `field` | `fix_input` | Поле «{field}» не может быть пустым |
 | `error.400.field.does_not_exist` | 400 | `field` | `fix_input` | «{field}» не существует |
@@ -65,6 +66,7 @@
 | `error.405.method_not_allowed` | 405 | — | `retry` | Метод не разрешён |
 | `error.406.not_acceptable` | 406 | — | `retry` | Недопустимый формат ответа |
 | `error.408.request_timeout` | 408 | — | `retry` | Время ожидания запроса истекло |
+| `error.409.account_mismatch` | 409 | — | `reauthenticate` | Запрос отправлен от имени аккаунта, в который здесь не выполнен вход |
 | `error.409.conflict` | 409 | — | `fix_input` | Ресурс уже существует |
 | `error.409.email_already_registered` | 409 | — | `reauthenticate` | Аккаунт с этим email уже существует — войдите в него |
 | `error.409.invitation_requires_phone_sign_in` | 409 | — | `reauthenticate` | Это приглашение отправлено на номер телефона — войдите с этим номером, чтобы принять его |
