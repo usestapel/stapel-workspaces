@@ -124,6 +124,39 @@ def check_roles_overlay(app_configs, **kwargs):
 
 
 @checks.register(checks.Tags.compatibility)
+def check_role_ranks(app_configs, **kwargs):
+    """W: a role other than ``owner`` ranks at or above ``owner``.
+
+    Reads the effective registry, so ``owner`` carries the rank it has at
+    runtime. Malformed overlays and entries are E001/E003/E004 findings and
+    are skipped here.
+    """
+    from .capabilities import effective_roles
+    from .conf import workspaces_settings
+
+    if not isinstance(workspaces_settings.ROLES or {}, dict):
+        return []
+    roles = effective_roles()
+    owner_rank = roles["owner"]["rank"]
+    found = []
+    for role, entry in roles.items():
+        if role == "owner" or not isinstance(entry, dict):
+            continue
+        rank = entry.get("rank")
+        if not isinstance(rank, int) or rank < owner_rank:
+            continue
+        found.append(checks.Warning(
+            f"STAPEL_WORKSPACES['ROLES'][{role!r}] has rank {rank}, at or "
+            f"above the 'owner' rank {owner_rank}. Actions reserved for the "
+            "owner are decided by rank, so this role is treated as an owner.",
+            hint=f"Give the role a rank below {owner_rank}, or silence this "
+                 "deliberately via SILENCED_SYSTEM_CHECKS.",
+            id="stapel_workspaces.W007",
+        ))
+    return found
+
+
+@checks.register(checks.Tags.compatibility)
 def check_capability_levels(app_configs, **kwargs):
     """E: CAPABILITY_LEVELS values must be 'standard' or 'high'.
 
